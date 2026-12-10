@@ -1,0 +1,46 @@
+# Ventisol Aires commands and entities.
+schema_version: 1
+id: ventisol.aires
+revision: 1
+strategy: structured
+protocol:
+  id: ventisol_rf32
+  revision: 1
+capabilities: [tx, rx]
+identity_fields: [address]
+command_field: command
+actions:
+  off: {command: 22, effect: {percentage: 0}}
+  speed_1: {command: 16, effect: {percentage: 17, last_speed: 1}}
+  speed_2: {command: 18, effect: {percentage: 33, last_speed: 2}}
+  speed_3: {command: 28, effect: {percentage: 50, last_speed: 3}}
+  speed_4: {command: 10, effect: {percentage: 67, last_speed: 4}}
+  speed_5: {command: 15, effect: {percentage: 83, last_speed: 5}}
+  speed_6: {command: 12, effect: {percentage: 100, last_speed: 6}}
+  forward: {command: 4, effect: {current_direction: forward}}
+  reverse: {command: 17, effect: {current_direction: reverse}}
+  timer_1h: {command: 2, effect: {}}
+  timer_2h: {command: 9, effect: {}}
+  timer_4h: {command: 25, effect: {}}
+rx_effects:
+  - {command: 22, effect: {percentage: 0}}
+  - {command: 16, effect: {percentage: 17, last_speed: 1}}
+  - {command: 18, effect: {percentage: 33, last_speed: 2}}
+  - {command: 28, effect: {percentage: 50, last_speed: 3}}
+  - {command: 10, effect: {percentage: 67, last_speed: 4}}
+  - {command: 15, effect: {percentage: 83, last_speed: 5}}
+  - {command: 12, effect: {percentage: 100, last_speed: 6}}
+  - {command: 4, effect: {current_direction: forward}}
+  - {command: 17, effect: {current_direction: reverse}}
+  - {command: 2, effect: {}}
+  - {command: 9, effect: {}}
+  - {command: 25, effect: {}}
+entities:
+  fan:
+    platform: fan
+    off_action: off
+    speed_actions: [speed_1, speed_2, speed_3, speed_4, speed_5, speed_6]
+    direction_actions: {forward: forward, reverse: reverse}
+  timer_1h: {platform: button, action: timer_1h, duration_hours: 1}
+  timer_2h: {platform: button, action: timer_2h, duration_hours: 2}
+  timer_4h: {platform: button, action: timer_4h, duration_hours: 4}

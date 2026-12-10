@@ -1,0 +1,198 @@
+"""The frozen Stage 01 fixtures exercise the port through its public codec."""
+
+import json
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from custom_components.rf_hub.contracts import (
+    ContractError,
+    CounterPolicy,
+    CounterState,
+    DefinitionRef,
+    Instance,
+    RxSignal,
+    TransportError,
+    TransportFailureKind,
+    TxSignal,
+)
+from custom_components.rf_hub.ventisol_rf32 import CODEC, format_address
+
+_VECTORS = json.loads(
+    (
+        Path(__file__).resolve().parents[1] / "fixtures" / "ventisol_rf32_baseline.json"
+    ).read_text()
+)
+_TX_BY_ID = {vector["id"]: vector for vector in _VECTORS["tx"]}
+_PROFILE = DefinitionRef("ventisol.aires", 1)
+
+
+@pytest.mark.parametrize("vector", _VECTORS["tx"], ids=lambda vector: vector["id"])
+def test_encode_matches_frozen_vector(vector):
+    signal = CODEC.encode(vector["fields"])
+    expected = _VECTORS["signal"]
+    assert signal.frequency_hz == expected["frequency_hz"]
+    assert signal.modulation == expected["modulation"]
+    assert signal.total_frames == expected["total_frames"]
+    assert signal.timings_us == tuple(vector["timings_us"])
+    duration = sum(map(abs, signal.timings_us))
+    assert duration == CODEC.frame_duration_us == expected["frame_duration_us"]
+    assert duration * signal.total_frames == CODEC.burst_duration_us
+    (frame,) = CODEC.decode(RxSignal("simulated", signal.timings_us))
+    assert f"{frame.raw:08X}" == vector["frame_hex"]
+    assert frame.raw & 15 == vector["checksum"]
+
+
+@pytest.mark.parametrize("vector", _VECTORS["rx"], ids=lambda vector: vector["id"])
+def test_decode_matches_frozen_vector(vector):
+    event = RxSignal("simulated", tuple(vector["timings_us"]))
+    decoded = CODEC.decode(event)
+    assert len(decoded) == len(vector["expected_frames"])
+    for actual, expected in zip(decoded, vector["expected_frames"], strict=True):
+        assert actual.protocol == CODEC.ref
+        assert actual.fields == expected["fields"]
+        assert f"{actual.raw:08X}" == expected["frame_hex"]
+        assert actual.raw & 15 == expected["checksum"]
+        assert actual.event is event
+
+
+@pytest.mark.parametrize(
+    "vector", _VECTORS["tx_rejections"], ids=lambda vector: vector["id"]
+)
+def test_tx_rejects_out_of_range_fields(vector):
+    field = vector["id"].split("_")[1]
+    with pytest.raises(ContractError, match=field) as error:
+        CODEC.encode(vector["fields"])
+    assert error.value.field == field
+
+
+@pytest.mark.parametrize("value", [True, 1.0, "1", None])
+def test_tx_rejects_wrong_field_types(value):
+    with pytest.raises(ContractError, match="address"):
+        CODEC.encode({"address": value, "command": 0, "counter": 0})
+
+
+@pytest.mark.parametrize(
+    ("fields", "reason"),
+    [
+        ({"address": 1, "command": 0}, "counter"),
+        ({"address": 1, "command": 0, "counter": 0, "checksum": 1}, "checksum"),
+    ],
+)
+def test_tx_requires_exact_field_names(fields, reason):
+    with pytest.raises(ContractError, match=reason):
+        CODEC.encode(fields)
+
+
+def test_rx_matches_explicit_metadata_and_keeps_sources():
+    vector = _TX_BY_ID["tx_off"]
+    original_pulses = vector["timings_us"].copy()
+    metadata = {"rssi_dbm": -63, "antenna": "internal"}
+    event = RxSignal(
+        "simulated", original_pulses, CODEC.frequency_hz, CODEC.modulation, metadata
+    )
+    original_pulses.clear()
+    metadata["rssi_dbm"] = -12
+    (frame,) = CODEC.decode(event)
+    assert frame.event is event
+    assert frame.event.metadata == {"rssi_dbm": -63, "antenna": "internal"}
+    assert frame.event.receiver_id == "simulated"
+    with pytest.raises(TypeError):
+        event.metadata["rssi_dbm"] = -30
+    with pytest.raises(TypeError):
+        frame.fields["address"] = 0
+    assert CODEC.decode(replace(event, frequency_hz=315_000_000)) == ()
+    assert CODEC.decode(replace(event, modulation="FSK")) == ()
+    assert CODEC.decode(replace(event, frequency_hz=None, modulation=None))
+
+
+def test_rx_skips_bad_segment_before_valid_frame():
+    invalid = next(
+        tuple(vector["timings_us"])
+        for vector in _VECTORS["rx"]
+        if vector["id"] == "rx_bad_checksum"
+    )
+    signal = CODEC.encode(_TX_BY_ID["tx_off"]["fields"])
+    (decoded,) = CODEC.decode(RxSignal("simulated", invalid + signal.timings_us))
+    assert decoded.fields == _TX_BY_ID["tx_off"]["fields"]
+
+
+@pytest.mark.parametrize(
+    ("argument", "value", "reason"),
+    [
+        ("timings_us", (True,), r"timings_us\[0\]"),
+        ("timings_us", "220", "timings_us"),
+        ("frequency_hz", 0, "frequency_hz"),
+        ("modulation", "", "modulation"),
+        ("metadata", {"rssi_dbm": float("inf")}, r"metadata\.rssi_dbm"),
+        ("receiver_id", "", "receiver_id"),
+    ],
+)
+def test_rx_contract_errors_point_to_bad_payload(argument, value, reason):
+    with pytest.raises(ContractError, match=reason):
+        replace(RxSignal("simulated", ()), **{argument: value})
+
+
+@pytest.mark.parametrize(
+    ("argument", "value", "reason"),
+    [
+        ("timings_us", (), "timings_us"),
+        ("timings_us", (0,), r"timings_us\[0\]"),
+        ("total_frames", False, "total_frames"),
+        ("frequency_hz", -1, "frequency_hz"),
+    ],
+)
+def test_tx_contract_errors_point_to_bad_payload(argument, value, reason):
+    with pytest.raises(ContractError, match=reason):
+        replace(TxSignal("OOK", 433_920_000, (220, -760), 1), **{argument: value})
+
+
+@pytest.mark.parametrize("kind", TransportFailureKind)
+def test_adapter_failure_reports_outcome(kind):
+    failure = TransportError(kind, "simulated")
+    assert failure.kind is kind
+    assert str(failure) == "simulated"
+
+
+def test_wrap_allocates_once_per_action():
+    owner = Instance("fan", _PROFILE, {"address": 4660}, tx_id="shared-radio")
+    counters = CounterState()
+    for vector_id in _VECTORS["counter_sequences"][0]["tx_ids"]:
+        expected = _TX_BY_ID[vector_id]
+        counter = counters.reserve(owner, CODEC.counter_policy)
+        fields = {**expected["fields"], "counter": counter}
+        assert counter == expected["fields"]["counter"]
+        signal = CODEC.encode(fields)
+        assert signal.total_frames == 10
+        assert signal.timings_us == tuple(expected["timings_us"])
+
+
+def test_counters_isolate_instances_and_support_group_ownership():
+    counters = CounterState()
+    first = Instance("fan1", _PROFILE, {"address": 1}, tx_id="shared-radio")
+    second = Instance("fan2", _PROFILE, {"address": 2}, tx_id="shared-radio")
+    policy = CODEC.counter_policy
+    assert counters.reserve(first, policy) == 0
+    assert counters.reserve(second, policy) == 0
+    rebound_first = replace(first, tx_id="other-radio")
+    assert counters.reserve(rebound_first, policy) == 1
+    first_in_group = replace(first, counter_group=first.id)
+    second_in_group = replace(second, counter_group=first.id)
+    assert counters.reserve(first_in_group, policy) == 0
+    with pytest.raises(ContractError, match="counter_group"):
+        counters.reserve(second_in_group, CounterPolicy("counter", 4))
+    assert counters.reserve(second_in_group, policy) == 1
+    assert counters.reserve(first, policy) == 2
+
+
+@pytest.mark.parametrize(
+    ("address", "text"), [(0, "00000"), (0x0A, "0000A"), (0xFFFFF, "FFFFF")]
+)
+def test_address_format(address, text):
+    assert format_address(address) == text
+
+
+def test_address_format_rejects_out_of_range():
+    with pytest.raises(ContractError, match="address"):
+        format_address(0x100000)
