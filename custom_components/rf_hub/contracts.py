@@ -1,6 +1,6 @@
 """Home Assistant-independent contracts for RF signals and definitions."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from math import isfinite
@@ -126,6 +126,75 @@ class RxSignal:
             self, "timings_us", _freeze_timings(self.timings_us, tx=False)
         )
         object.__setattr__(self, "metadata", _freeze_fields(self.metadata, "metadata"))
+
+
+class RadioDirection(StrEnum):
+    TX = "tx"
+    RX = "rx"
+
+
+class RadioStatus(StrEnum):
+    DISABLED = "disabled"
+    UNAVAILABLE = "unavailable"
+    AVAILABLE = "available"
+
+
+@dataclass(frozen=True, slots=True)
+class RadioTarget:
+    """Configured radio reference and required capabilities."""
+
+    reference: str
+    frequency_hz: int
+    modulation: str
+
+    def __post_init__(self) -> None:
+        _require_text(self.reference, "reference")
+        _require_positive_integer(self.frequency_hz, "frequency_hz")
+        _require_text(self.modulation, "modulation")
+
+
+@dataclass(frozen=True, slots=True)
+class TransportStatus:
+    """Availability and resolved identities for a consumer's two directions."""
+
+    tx: RadioStatus = RadioStatus.DISABLED
+    rx: RadioStatus = RadioStatus.DISABLED
+    tx_id: str | None = None
+    rx_id: str | None = None
+
+
+class TransportBinding(Protocol):
+    """Runtime operations on a single consumer's configured radios."""
+
+    @property
+    def status(self) -> TransportStatus: ...
+
+    async def async_send(self, signal: TxSignal) -> None: ...
+
+    def async_reconfigure(
+        self, *, tx: RadioTarget | None = None, rx: RadioTarget | None = None
+    ) -> None:
+        """Replace both directions. An omitted target disables its direction."""
+        ...
+
+    def async_close(self) -> None:
+        """Release the consumer and make subsequent sends unavailable."""
+        ...
+
+
+class RadioTransport(Protocol):
+    """Transport injected into the runtime. Callbacks run on its event loop."""
+
+    def async_bind(
+        self,
+        *,
+        tx: RadioTarget | None = None,
+        rx: RadioTarget | None = None,
+        on_signal: Callable[[RxSignal], None] | None = None,
+        on_status: Callable[[TransportStatus], None] | None = None,
+    ) -> TransportBinding:
+        """Bind a consumer. Read status for the initial value, then observe changes."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)
