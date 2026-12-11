@@ -1,0 +1,16 @@
+# Synthetic code and encoding for tests. No hardware capture.
+schema_version: 1
+id: synthetic.fixed
+revision: 1
+strategy: fixed
+frequency_hz: 433920000
+modulation: ook
+total_frames: 2
+tolerance_us: 10
+tolerance_pct: 10
+code: "0010"
+encoding:
+  zero_us: [170, -670]
+  one_us: [760, -190]
+comparison: masked
+mask: "1110"

@@ -46,3 +46,29 @@ In this profile, `percentage: 0` means the fan is off. A positive percentage mea
 `builtin_catalog()` loads the bundled profile and makes it available under `DefinitionRef("ventisol.aires", 1)`. To prepare a TX signal, supply the action, device instance, and reserved counter value to the strategy. For RX, the strategy decodes the event, checks whether the frame matches the instance, and provides the state updates. The decoded frame retains the original event, including an absent frequency.
 
 `read_yaml()` accepts text or UTF-8 bytes, with optional limits and source locations. `load_profile()` validates the profile document and resolves its codec against the caller's registry by exact ID and revision.
+
+## RAW and fixed signal schema, version 1
+
+The fixtures contain a [synthetic RAW signal](../tests/fixtures/stage07_synthetic_raw.yaml), a [synthetic fixed signal](../tests/fixtures/stage07_synthetic_fixed.yaml), and a [synthetic fixed profile](../tests/fixtures/stage07_synthetic_profile.yaml) that references its signal for both TX and RX.
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version`, `id`, `revision` | Schema version `1`, definition ID, and a positive integer revision. A reference uses both `id` and `revision`. |
+| `strategy` | `raw` or `fixed`. |
+| `frequency_hz`, `modulation` | Positive integer in Hz and `ook`. The transport uses the canonical modulation name `OOK`. |
+| `total_frames` | Total transmitted frames, from 1 to 32. The nominal duration is at most 500,000 µs per frame and 2,000,000 µs per transmission. |
+| `tolerance_us`, `tolerance_pct` | Integer absolute tolerance from 0 to 5,000 µs and integer percent tolerance from 0 to 30. Use zeros for exact timing. |
+| `required_metadata` | Optional mapping of capture metadata keys to scalar values. A required key must be present with the same type and value. The official Home Assistant adapter supplies frequency and modulation in dedicated fields and leaves this mapping empty. |
+| `timings_us` | RAW only. Provide 1 to 512 signed pulses in µs, starting positive and alternating signs. Positive pulses are marks and negative pulses are spaces. Each absolute duration is between 1 and 100,000 µs. |
+| `code`, `encoding` | Fixed only. Quote a binary string of 1 to 64 bits, including any leading zeros. `encoding.zero_us` and `encoding.one_us` each supply a positive mark and a negative space, with the same individual limits as RAW. Bits are transmitted and read from left to right. |
+| `comparison`, `mask` | Fixed only. `exact` compares every bit and requires the mask field to be omitted. `masked` requires a quoted binary mask of the same length as the code, with at least one `1`. A `1` compares the corresponding bit. A `0` accepts either decoded bit. TX always uses the full configured code. |
+
+RX matches one complete frame. The pulse count and polarities must match. For each pulse, the permitted difference in absolute duration is the greater of `tolerance_us` and the expected duration times `tolerance_pct`, divided by 100 and rounded down. The threshold is inclusive. Fixed encoding must distinguish `0` from `1` under those tolerance rules before any mask is applied. Captures with truncated or concatenated frames fail matching. `total_frames` controls TX repetition, and the runtime handles RX frames that arrive as separate captures.
+
+RX only considers active instances on the resolved receiver. Supplied frequency and modulation must match. Missing frequency or modulation leaves the other matching criteria in effect. The runtime discards captures with competing actions or instances before applying effects.
+
+### Profiles that reference signals
+
+Use `schema_version: 1`, `id`, `revision`, `strategy`, and `capabilities`. Each key under `actions` identifies an action. Include a `tx` or `rx` entry, or both, according to the capabilities of the profile. Each direction entry has a `signal` reference (`id` and `revision`) and an `effect` mapping of state fields to scalar values. Use `{}` for an empty effect. All signals in one profile use its strategy and share one frequency and modulation. The optional `entities` mapping uses the existing fan and timer button definitions and refers to TX actions. The standard fan fields use the same value rules as in structured profiles, including the declared number of speeds when the profile defines a fan.
+
+Call `load_signal()` with YAML or a mapping of manually entered values and register the result in `catalog.signals`. Validate the profile with `load_signal_profile(data, catalog.signals)` and register it in `catalog.profiles`. Both loaders apply the same field rules to YAML and mappings. The `limits` argument controls YAML parsing. A caller assembling or importing multiple definitions provides its own aggregate input limits. Provide the exact profile revision and an empty `identity` when creating an `Instance`. The normal runtime entry points then handle TX and RX. User signal storage and the Home Assistant forms are part of stage 09.

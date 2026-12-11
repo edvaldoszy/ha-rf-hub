@@ -77,6 +77,8 @@ class RFHubConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             strategy = catalog.strategy(profile_ref)
         except (KeyError, TypeError, ValueError):
             return self.async_abort(reason="invalid_profile")
+        if not isinstance(strategy, StructuredStrategy):
+            return self.async_abort(reason="invalid_profile")
 
         codec = strategy.codec
         transport = async_get_transport(self.hass)

@@ -1,0 +1,11 @@
+# Synthetic timing vector for tests. No hardware capture.
+schema_version: 1
+id: synthetic.raw
+revision: 1
+strategy: raw
+frequency_hz: 433920000
+modulation: ook
+total_frames: 3
+tolerance_us: 25
+tolerance_pct: 10
+timings_us: [203, -710, 301, -1650]

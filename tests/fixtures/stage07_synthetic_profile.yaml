@@ -1,0 +1,14 @@
+# Synthetic action reused for TX and RX tests.
+schema_version: 1
+id: synthetic.fixed-profile
+revision: 1
+strategy: fixed
+capabilities: [tx, rx]
+actions:
+  activate:
+    tx:
+      signal: {id: synthetic.fixed, revision: 1}
+      effect: {active: true}
+    rx:
+      signal: {id: synthetic.fixed, revision: 1}
+      effect: {active: true}

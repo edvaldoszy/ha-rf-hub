@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.resources import files
+from itertools import chain
 from types import MappingProxyType
 from typing import ClassVar, Generic, Protocol, TypeVar
 
@@ -13,30 +13,45 @@ from .contracts import (
     Action,
     Codec,
     ContractError,
+    CounterPolicy,
     DecodedFrame,
     DefinitionRef,
     Effect,
     Instance,
     RxSignal,
-    Scalar,
     StateOrigin,
     TxSignal,
 )
+from .definition_schema import (
+    DefinitionReferenceError,
+    Path,
+    ProfileError,
+    Schema,
+    read_definition,
+)
+from .registered_signals import SignalDefinition
 from .ventisol_rf32 import CODEC
-from .yaml_reader import YamlLimits, YamlLocations, read_yaml
+from .yaml_reader import YamlLimits
 
-Path = tuple[str | int, ...]
-_ID = re.compile(r"[a-z][a-z0-9_.-]*")
 _NO_EFFECT = Effect()
 _DEFAULT_YAML_LIMITS = YamlLimits()
-
-
-class ProfileError(ValueError):
-    """The profile document does not satisfy its schema."""
-
-
-class DefinitionReferenceError(ValueError):
-    """A definition reference cannot be resolved or is incompatible."""
+__all__ = (
+    "Catalog",
+    "DefinitionReferenceError",
+    "DefinitionRegistry",
+    "FanEntity",
+    "Profile",
+    "ProfileAction",
+    "ProfileError",
+    "SignalAction",
+    "SignalProfile",
+    "SignalStrategy",
+    "StructuredStrategy",
+    "TimerButton",
+    "builtin_catalog",
+    "load_profile",
+    "load_signal_profile",
+)
 
 
 class _Definition(Protocol):
@@ -127,16 +142,24 @@ class StructuredStrategy:
                 f"{self.profile.ref!r}.protocol: incompatible codec for strategy"
             )
 
+    @property
+    def rx_ref(self) -> DefinitionRef:
+        return self.codec.ref
+
+    @property
+    def counter_policy(self) -> CounterPolicy | None:
+        return self.codec.counter_policy
+
+    @property
+    def frequency_hz(self) -> int:
+        return self.codec.frequency_hz
+
+    @property
+    def modulation(self) -> str:
+        return self.codec.modulation
+
     def validate_instance(self, instance: Instance) -> None:
-        if instance.profile != self.profile.ref:
-            raise ContractError("profile", "instance and strategy revisions must match")
-        if instance.tx_id is None and instance.rx_id is None:
-            raise ContractError("tx_id/rx_id", "at least one radio binding is required")
-        for direction, radio in (("tx", instance.tx_id), ("rx", instance.rx_id)):
-            if radio is not None and direction not in self.profile.capabilities:
-                raise ContractError(
-                    f"{direction}_id", "direction unsupported by the profile"
-                )
+        _validate_bindings(instance, self.profile.ref, self.profile.capabilities)
         if instance.identity.keys() != set(self.profile.identity_fields):
             raise ContractError(
                 "identity", f"expected fields {self.profile.identity_fields}"
@@ -173,6 +196,10 @@ class StructuredStrategy:
         if "rx" not in self.profile.capabilities:
             return ()
         return self.codec.decode(event)
+
+    def echo_frames(self, event: RxSignal) -> tuple[DecodedFrame, ...]:
+        frames = self.codec.decode(event)
+        return frames if len(frames) == 1 else ()
 
     def matches(
         self, instance: Instance, frame: DecodedFrame, *, receiver_id: str | None = None
@@ -217,12 +244,130 @@ class StructuredStrategy:
 
 
 @dataclass(frozen=True)
+class SignalAction:
+    signal: DefinitionRef
+    effect: Effect
+
+
+@dataclass(frozen=True)
+class SignalProfile:
+    schema_version: int
+    ref: DefinitionRef
+    strategy: str
+    capabilities: frozenset[str]
+    tx_actions: Mapping[str, SignalAction]
+    rx_actions: Mapping[str, SignalAction]
+    entities: Mapping[str, FanEntity | TimerButton]
+
+    def __post_init__(self) -> None:
+        for name in ("tx_actions", "rx_actions", "entities"):
+            object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
+
+
+@dataclass(frozen=True)
+class SignalStrategy:
+    """Resolve the registered signals of an exact RAW or fixed profile revision."""
+
+    profile: SignalProfile
+    frequency_hz: int
+    modulation: str
+    tx_signals: Mapping[str, SignalDefinition]
+    rx_signals: Mapping[str, SignalDefinition]
+    counter_policy: ClassVar[None] = None
+
+    @property
+    def rx_ref(self) -> DefinitionRef:
+        return self.profile.ref
+
+    def validate_instance(self, instance: Instance) -> None:
+        _validate_bindings(instance, self.profile.ref, self.profile.capabilities)
+        if instance.identity:
+            raise ContractError("identity", "registered signals require empty identity")
+        if instance.counter_group is not None:
+            raise ContractError("counter_group", "registered signals use no counter")
+
+    def prepare_tx(
+        self, instance: Instance, action: Action, *, counter: int | None = None
+    ) -> TxSignal:
+        self.validate_instance(instance)
+        if instance.tx_id is None:
+            raise ContractError("tx_id", "TX is not configured")
+        if counter is not None:
+            raise ContractError("counter", "registered signals use no counter")
+        self.tx_effect(action)
+        return self.tx_signals[action.id].tx_signal()
+
+    def tx_effect(self, action: Action) -> Effect:
+        if action.parameters:
+            raise ContractError(
+                f"actions.{action.id}.parameters", "expected no parameters"
+            )
+        if action.id not in self.profile.tx_actions:
+            raise ContractError(f"actions.{action.id}", "unknown TX action")
+        return self.profile.tx_actions[action.id].effect
+
+    def decode(self, event: RxSignal) -> tuple[DecodedFrame, ...]:
+        return self._decode(event, check_metadata=True)
+
+    def echo_frames(self, event: RxSignal) -> tuple[DecodedFrame, ...]:
+        # TX has no access to the capture metadata a receiver may later report.
+        return self._decode(event, check_metadata=False)
+
+    def _decode(
+        self, event: RxSignal, *, check_metadata: bool
+    ) -> tuple[DecodedFrame, ...]:
+        return tuple(
+            DecodedFrame(self.rx_ref, {"action": name}, event, matched[0])
+            for name, signal in self.rx_signals.items()
+            if (matched := signal.match(event, check_metadata=check_metadata))
+            is not None
+        )
+
+    def effect(self, frame: DecodedFrame) -> Effect:
+        action = frame.fields.get("action")
+        if (
+            frame.protocol != self.rx_ref
+            or not isinstance(action, str)
+            or action not in self.profile.rx_actions
+        ):
+            raise ContractError("action", "unknown RX action for this profile revision")
+        return self.profile.rx_actions[action].effect
+
+    def rx_origin(self, frame: DecodedFrame) -> StateOrigin:
+        return StateOrigin.RX_OBSERVED
+
+
+type Strategy = StructuredStrategy | SignalStrategy
+
+
+def _validate_bindings(
+    instance: Instance, ref: DefinitionRef, capabilities: frozenset[str]
+) -> None:
+    if instance.profile != ref:
+        raise ContractError("profile", "instance and strategy revisions must match")
+    if instance.tx_id is None and instance.rx_id is None:
+        raise ContractError("tx_id/rx_id", "at least one radio binding is required")
+    for direction, radio in (("tx", instance.tx_id), ("rx", instance.rx_id)):
+        if radio is not None and direction not in capabilities:
+            raise ContractError(
+                f"{direction}_id", "direction unsupported by the profile"
+            )
+
+
+@dataclass(frozen=True)
 class Catalog:
     protocols: DefinitionRegistry[Codec]
-    profiles: DefinitionRegistry[Profile]
+    profiles: DefinitionRegistry[Profile | SignalProfile]
+    signals: DefinitionRegistry[SignalDefinition] = field(
+        default_factory=DefinitionRegistry
+    )
 
-    def strategy(self, ref: DefinitionRef) -> StructuredStrategy:
+    def strategy(self, ref: DefinitionRef) -> Strategy:
         profile = self.profiles.resolve(ref)
+        if isinstance(profile, SignalProfile):
+            return _resolve_signal_strategy(
+                profile, self.signals, Schema("<profile>", {})
+            )
         return StructuredStrategy(profile, self.protocols.resolve(profile.codec_ref))
 
 
@@ -234,94 +379,134 @@ def builtin_catalog() -> Catalog:
     return Catalog(protocols, DefinitionRegistry([profile]))
 
 
-class _Schema:
-    def __init__(self, source: str, locations: Mapping[Path, tuple[int, int]]) -> None:
-        self.source = source
-        self.locations = locations
-        self.definition = ""
+def load_signal_profile(
+    data: str | bytes | Mapping[str, object],
+    signals: DefinitionRegistry[SignalDefinition],
+    *,
+    source: str = "<profile>",
+    limits: YamlLimits = _DEFAULT_YAML_LIMITS,
+) -> SignalProfile:
+    """Validate a RAW or fixed profile and the exact revisions it references."""
+    document, ref, schema = read_definition(data, source=source, limits=limits)
+    schema.mapping(
+        document,
+        (),
+        keys=(
+            "schema_version",
+            "id",
+            "revision",
+            "strategy",
+            "capabilities",
+            "actions",
+        ),
+        optional_keys=("entities",),
+    )
+    version = schema.integer(document["schema_version"], ("schema_version",), 1, 1)
+    strategy = schema.identifier(document["strategy"], ("strategy",))
+    if strategy not in ("raw", "fixed"):
+        raise schema.error(("strategy",), "expected raw or fixed")
+    capabilities = _load_capabilities(schema, document["capabilities"])
+    directions: dict[str, dict[str, SignalAction]] = {"tx": {}, "rx": {}}
+    for name, value in schema.mapping(document["actions"], ("actions",)).items():
+        path = ("actions", name)
+        schema.identifier(name, path)
+        entries = schema.mapping(value, path, keys=(), optional_keys=capabilities)
+        if not entries:
+            raise schema.error(path, "expected at least one direction")
+        for direction, entry in entries.items():
+            direction_path = (*path, direction)
+            item = schema.mapping(entry, direction_path, keys=("signal", "effect"))
+            signal_ref = schema.reference(item["signal"], (*direction_path, "signal"))
+            effect_path = (*direction_path, "effect")
+            effect = schema.effect(item["effect"], effect_path, allow_extra=True)
+            directions[direction][name] = SignalAction(signal_ref, effect)
+    for direction in sorted(capabilities):
+        if not directions[direction]:
+            raise schema.error(
+                ("actions",), f"expected at least one {direction.upper()} action"
+            )
 
-    def error(
-        self, path: Path, message: str, error_type: type[ValueError] = ProfileError
-    ) -> ValueError:
-        location_path = path
-        while location_path and location_path not in self.locations:
-            location_path = location_path[:-1]
-        position = self.locations.get(location_path)
-        location = self.source
-        if position:
-            location = f"{location}:{position[0]}:{position[1]}"
-        field = ".".join(map(str, path)) or "<root>"
-        return error_type(f"{location}: {self.definition}{field}: {message}")
+    # Existing fan and timer entity definitions refer to named TX actions.
+    tx_effects = {name: action.effect for name, action in directions["tx"].items()}
+    rx_effects = {name: action.effect for name, action in directions["rx"].items()}
+    entities = _load_entities(
+        schema, document.get("entities", {}), tx_effects, rx_effects
+    )
+    _validate_effect_speeds(
+        schema,
+        entities,
+        (
+            (("actions", name, direction, "effect"), action.effect)
+            for direction, actions in directions.items()
+            for name, action in actions.items()
+        ),
+    )
+    profile = SignalProfile(
+        version,
+        ref,
+        strategy,
+        capabilities,
+        directions["tx"],
+        directions["rx"],
+        entities,
+    )
+    _resolve_signal_strategy(profile, signals, schema)
+    return profile
 
-    def mapping(
-        self, value: object, path: Path, *, keys: Iterable[str] | None = None
-    ) -> dict[str, object]:
-        if not isinstance(value, dict):
-            raise self.error(path, "expected a mapping")
-        if keys is not None:
-            expected = set(keys)
-            for name in sorted(value.keys() - expected):
-                raise self.error((*path, name), "unknown field")
-            for name in sorted(expected - value.keys()):
-                raise self.error((*path, name), "required field")
-        return value
 
-    def sequence(self, value: object, path: Path) -> list[object]:
-        if not isinstance(value, list):
-            raise self.error(path, "expected a list")
-        return value
+def _resolve_signal_strategy(
+    profile: SignalProfile,
+    signals: DefinitionRegistry[SignalDefinition],
+    schema: Schema,
+) -> SignalStrategy:
+    schema.definition = f"{profile.ref.id}@{profile.ref.revision} "
+    frequency_hz, modulation = None, None
+    directions: dict[str, dict[str, SignalDefinition]] = {"tx": {}, "rx": {}}
+    for direction, actions in (("tx", profile.tx_actions), ("rx", profile.rx_actions)):
+        resolved = directions[direction]
+        for name, action in actions.items():
+            path = ("actions", name, direction, "signal")
+            try:
+                signal = signals.resolve(action.signal)
+            except DefinitionReferenceError as err:
+                raise schema.error(path, str(err), DefinitionReferenceError) from err
+            if signal.strategy != profile.strategy:
+                raise schema.error(
+                    path,
+                    "signal and profile strategies must match",
+                    DefinitionReferenceError,
+                )
+            if frequency_hz is None:
+                frequency_hz, modulation = signal.frequency_hz, signal.modulation
+            elif (signal.frequency_hz, signal.modulation) != (frequency_hz, modulation):
+                raise schema.error(
+                    path,
+                    "profile signals must share frequency and modulation",
+                    DefinitionReferenceError,
+                )
+            if direction == "rx":
+                for other_name, other in resolved.items():
+                    if signal.overlaps(other):
+                        raise schema.error(
+                            path, f"ambiguous RX signal overlaps action {other_name!r}"
+                        )
+            resolved[name] = signal
+    if frequency_hz is None or modulation is None:
+        raise schema.error(("actions",), "expected at least one signal")
+    return SignalStrategy(
+        profile,
+        frequency_hz,
+        modulation,
+        MappingProxyType(directions["tx"]),
+        MappingProxyType(directions["rx"]),
+    )
 
-    def identifier(self, value: object, path: Path) -> str:
-        if not isinstance(value, str) or not _ID.fullmatch(value):
-            raise self.error(path, "expected an identifier matching [a-z][a-z0-9_.-]*")
-        return value
 
-    def identifiers(self, value: object, path: Path) -> tuple[str, ...]:
-        entries = self.sequence(value, path)
-        result = tuple(
-            self.identifier(item, (*path, index)) for index, item in enumerate(entries)
-        )
-        if len(result) != len(set(result)):
-            raise self.error(path, "duplicate identifier")
-        return result
-
-    def integer(
-        self, value: object, path: Path, lower: int, upper: int | None = None
-    ) -> int:
-        if (
-            type(value) is not int
-            or value < lower
-            or (upper is not None and value > upper)
-        ):
-            bounds = f"in {lower}..{upper}" if upper is not None else f">= {lower}"
-            raise self.error(path, f"expected an integer {bounds}")
-        return value
-
-    def reference(self, value: object, path: Path) -> DefinitionRef:
-        mapping = self.mapping(value, path, keys=("id", "revision"))
-        return DefinitionRef(
-            self.identifier(mapping["id"], (*path, "id")),
-            self.integer(mapping["revision"], (*path, "revision"), 1),
-        )
-
-    def effect(self, value: object, path: Path) -> Effect:
-        changes: dict[str, Scalar] = {}
-        for name, field in self.mapping(value, path).items():
-            match name:
-                case "percentage":
-                    changes[name] = self.integer(field, (*path, name), 0, 100)
-                case "last_speed":
-                    changes[name] = self.integer(field, (*path, name), 1)
-                case "current_direction":
-                    if not isinstance(field, str) or field not in (
-                        "forward",
-                        "reverse",
-                    ):
-                        raise self.error((*path, name), "expected forward or reverse")
-                    changes[name] = field
-                case _:
-                    raise self.error((*path, name), "unknown state field")
-        return Effect(changes)
+def _load_capabilities(schema: Schema, value: object) -> frozenset[str]:
+    capabilities = frozenset(schema.identifiers(value, ("capabilities",)))
+    if not capabilities or not capabilities <= {"tx", "rx"}:
+        raise schema.error(("capabilities",), "expected at least one of tx or rx")
+    return capabilities
 
 
 def load_profile(
@@ -332,13 +517,7 @@ def load_profile(
     limits: YamlLimits = _DEFAULT_YAML_LIMITS,
 ) -> Profile:
     """Parse and validate a structured profile document against known protocols."""
-    locations: YamlLocations = {}
-    document = read_yaml(data, source=source, limits=limits, locations=locations)
-    schema = _Schema(source, locations)
-    profile_id = schema.identifier(document.get("id"), ("id",))
-    schema.definition = f"{profile_id} "
-    revision = schema.integer(document.get("revision"), ("revision",), 1)
-    schema.definition = f"{profile_id}@{revision} "
+    document, ref, schema = read_definition(data, source=source, limits=limits)
     data_map = schema.mapping(
         document,
         (),
@@ -368,11 +547,7 @@ def load_profile(
             ("protocol",), str(error), DefinitionReferenceError
         ) from error
 
-    capabilities = frozenset(
-        schema.identifiers(data_map["capabilities"], ("capabilities",))
-    )
-    if not capabilities or not capabilities <= {"tx", "rx"}:
-        raise schema.error(("capabilities",), "expected at least one of tx or rx")
+    capabilities = _load_capabilities(schema, data_map["capabilities"])
 
     identity = schema.identifiers(data_map["identity_fields"], ("identity_fields",))
     command_field = schema.identifier(data_map["command_field"], ("command_field",))
@@ -389,12 +564,33 @@ def load_profile(
     rx_effects = _load_rx_effects(schema, data_map["rx_effects"], bounds)
     if rx_effects and "rx" not in capabilities:
         raise schema.error(("rx_effects",), "RX effects require RX capability")
-    entities = _load_entities(schema, data_map["entities"], actions, rx_effects)
-    _validate_effect_speeds(schema, entities, actions, rx_effects)
+    entities = _load_entities(
+        schema,
+        data_map["entities"],
+        {name: action.effect for name, action in actions.items()},
+        {
+            name: rx_effects.get(action.command, _NO_EFFECT)
+            for name, action in actions.items()
+        },
+    )
+    _validate_effect_speeds(
+        schema,
+        entities,
+        chain(
+            (
+                (("actions", name, "effect"), action.effect)
+                for name, action in actions.items()
+            ),
+            (
+                (("rx_effects", index, "effect"), effect)
+                for index, effect in enumerate(rx_effects.values())
+            ),
+        ),
+    )
 
     return Profile(
         version,
-        DefinitionRef(profile_id, revision),
+        ref,
         strategy,
         codec_ref,
         capabilities,
@@ -407,7 +603,7 @@ def load_profile(
 
 
 def _validate_fields(
-    schema: _Schema,
+    schema: Schema,
     codec: Codec,
     identity: tuple[str, ...],
     command_field: str,
@@ -451,7 +647,7 @@ def _validate_fields(
 
 
 def _load_actions(
-    schema: _Schema, value: object, bounds: tuple[int, int]
+    schema: Schema, value: object, bounds: tuple[int, int]
 ) -> dict[str, ProfileAction]:
     path = ("actions",)
     actions: dict[str, ProfileAction] = {}
@@ -472,7 +668,7 @@ def _load_actions(
 
 
 def _load_rx_effects(
-    schema: _Schema, value: object, bounds: tuple[int, int]
+    schema: Schema, value: object, bounds: tuple[int, int]
 ) -> dict[int, Effect]:
     path = ("rx_effects",)
     effects: dict[int, Effect] = {}
@@ -488,7 +684,7 @@ def _load_rx_effects(
 
 
 def _action_reference(
-    schema: _Schema, actions: Mapping[str, ProfileAction], value: object, path: Path
+    schema: Schema, actions: Mapping[str, Effect], value: object, path: Path
 ) -> str:
     name = schema.identifier(value, path)
     if name not in actions:
@@ -497,10 +693,10 @@ def _action_reference(
 
 
 def _load_entities(
-    schema: _Schema,
+    schema: Schema,
     value: object,
-    actions: Mapping[str, ProfileAction],
-    rx_effects: Mapping[int, Effect],
+    actions: Mapping[str, Effect],
+    rx_effects: Mapping[str, Effect],
 ) -> dict[str, FanEntity | TimerButton]:
     path = ("entities",)
     entities: dict[str, FanEntity | TimerButton] = {}
@@ -522,12 +718,11 @@ def _load_entities(
                 )
                 duration_path = (*entry_path, "duration_hours")
                 duration = schema.integer(entry["duration_hours"], duration_path, 1)
-                definition = actions[action]
-                if definition.effect.changes:
+                if actions[action].changes:
                     raise schema.error(
                         action_path, "timer action must have an empty state effect"
                     )
-                if rx_effects.get(definition.command, _NO_EFFECT).changes:
+                if rx_effects.get(action, _NO_EFFECT).changes:
                     raise schema.error(
                         action_path,
                         "matching RX command must have an empty timer effect",
@@ -543,10 +738,10 @@ def _load_entities(
 
 
 def _load_fan(
-    schema: _Schema,
+    schema: Schema,
     entry: dict[str, object],
     path: Path,
-    actions: Mapping[str, ProfileAction],
+    actions: Mapping[str, Effect],
 ) -> FanEntity:
     schema.mapping(
         entry,
@@ -555,7 +750,7 @@ def _load_fan(
     )
     off_path = (*path, "off_action")
     off = _action_reference(schema, actions, entry["off_action"], off_path)
-    if actions[off].effect.changes != {"percentage": 0}:
+    if actions[off].changes != {"percentage": 0}:
         raise schema.error(off_path, "off action must set percentage to zero")
 
     speed_path = (*path, "speed_actions")
@@ -566,7 +761,7 @@ def _load_fan(
     for index, speed in enumerate(speeds, start=1):
         item_path = (*speed_path, index - 1)
         _action_reference(schema, actions, speed, item_path)
-        effect = actions[speed].effect.changes
+        effect = actions[speed].changes
         percentage = effect.get("percentage")
         if (
             type(percentage) is not int
@@ -589,7 +784,7 @@ def _load_fan(
         if direction not in ("forward", "reverse"):
             raise schema.error(item_path, "expected forward or reverse")
         action = _action_reference(schema, actions, action, item_path)
-        if actions[action].effect.changes != {"current_direction": direction}:
+        if actions[action].changes != {"current_direction": direction}:
             raise schema.error(
                 item_path, "direction action must set only the declared direction"
             )
@@ -598,10 +793,9 @@ def _load_fan(
 
 
 def _validate_effect_speeds(
-    schema: _Schema,
+    schema: Schema,
     entities: Mapping[str, FanEntity | TimerButton],
-    actions: Mapping[str, ProfileAction],
-    rx_effects: Mapping[int, Effect],
+    effects: Iterable[tuple[Path, Effect]],
 ) -> None:
     speed_counts = [
         len(entity.speed_actions)
@@ -611,19 +805,11 @@ def _validate_effect_speeds(
     if not speed_counts:
         return
     maximum = min(speed_counts)
-    for name, action in actions.items():
-        if "last_speed" in action.effect.changes:
-            schema.integer(
-                action.effect.changes["last_speed"],
-                ("actions", name, "effect", "last_speed"),
-                1,
-                maximum,
-            )
-    for index, effect in enumerate(rx_effects.values()):
+    for path, effect in effects:
         if "last_speed" in effect.changes:
             schema.integer(
                 effect.changes["last_speed"],
-                ("rx_effects", index, "effect", "last_speed"),
+                (*path, "last_speed"),
                 1,
                 maximum,
             )

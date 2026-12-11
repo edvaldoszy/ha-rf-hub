@@ -1,6 +1,7 @@
 """Exercise the RF Hub adapter against the official Core radio_frequency API."""
 
 import asyncio
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -19,13 +20,23 @@ from homeassistant.runner import create_event_loop
 from homeassistant.setup import async_setup_component
 
 from custom_components.rf_hub.contracts import (
+    Action,
+    Instance,
     RadioDirection,
     RadioStatus,
     RadioTarget,
+    StateOrigin,
     TransportError,
     TransportFailureKind,
     TxSignal,
 )
+from custom_components.rf_hub.profile import (
+    Catalog,
+    builtin_catalog,
+    load_signal_profile,
+)
+from custom_components.rf_hub.registered_signals import load_signal
+from custom_components.rf_hub.runtime import RFHubRuntime
 from custom_components.rf_hub.transport import (
     HomeAssistantTransport,
     async_get_transport,
@@ -79,9 +90,9 @@ class BenchReceiver(rf.RadioFrequencyReceiverEntity):
 
         return remove
 
-    def receive(self, frequency=None):
+    def receive(self, frequency=None, *, timings=PULSES):
         self._handle_received_signal(
-            rf.RadioFrequencyReceivedSignal(list(PULSES), frequency)
+            rf.RadioFrequencyReceivedSignal(list(timings), frequency)
         )
 
 
@@ -188,6 +199,63 @@ def test_core_discovery_and_ook_command(exercise):
             assert tx.contexts[-1] is context
         assert tx.send.await_count == 2
         binding.async_close()
+
+    exercise(scenario)
+
+
+@pytest.mark.parametrize(
+    ("strategy", "timings", "frames"),
+    [
+        ("raw", (203, -710, 301, -1650), 3),
+        ("fixed", (170, -670, 170, -670, 760, -190, 170, -670), 2),
+    ],
+)
+def test_registered_signals_through_core_adapter(exercise, strategy, timings, frames):
+    path = Path(__file__).parents[1] / "fixtures" / f"stage07_synthetic_{strategy}.yaml"
+    signal = load_signal(path.read_bytes(), source=str(path))
+
+    async def scenario(hass):
+        tx = BenchTransmitter("Synthetic TX")
+        rx = BenchReceiver("Synthetic RX")
+        await add_radios(hass, tx, rx)
+        builtin = builtin_catalog()
+        catalog = Catalog(builtin.protocols, builtin.profiles)
+        catalog.signals.register(signal)
+        action = {
+            "signal": {"id": signal.ref.id, "revision": 1},
+            "effect": {"on": True},
+        }
+        profile = load_signal_profile(
+            {
+                "schema_version": 1,
+                "id": f"synthetic.{strategy}-profile",
+                "revision": 1,
+                "strategy": strategy,
+                "capabilities": ["tx", "rx"],
+                "actions": {"on": {"tx": action, "rx": action}},
+            },
+            catalog.signals,
+        )
+        catalog.profiles.register(profile)
+        runtime = RFHubRuntime(catalog, async_get_transport(hass))
+        device = runtime.register(
+            Instance("synthetic", profile.ref, {}, tx.entity_id, rx.entity_id)
+        )
+        assert device.snapshot.rf_sync is RadioStatus.AVAILABLE
+        tx.send.assert_not_called()
+        rx.receive(timings=timings)
+        assert device.snapshot.values == {"on": True}
+        assert device.snapshot.origin("on") is StateOrigin.RX_OBSERVED
+        tx.send.assert_not_called()
+
+        await device.async_send(Action("on"))
+        tx.send.assert_awaited_once()
+        (command,) = tx.send.await_args.args
+        assert command.modulation is rf.ModulationType.OOK
+        assert command.timings == list(timings)
+        assert command.frequency == FREQUENCY_HZ
+        assert command.repeat_count == frames - 1
+        device.close()
 
     exercise(scenario)
 

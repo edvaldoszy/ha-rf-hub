@@ -34,14 +34,14 @@ from .contracts import (
     TransportStatus,
     TxSignal,
 )
-from .profile import Catalog, StructuredStrategy
+from .profile import Catalog, SignalStrategy, Strategy, StructuredStrategy
 
 _LOGGER = logging.getLogger(__name__)
 _DEFAULT_RX_WINDOW = 0.350
 _HISTORY_LIMIT = 256
 
 type FrameContent = int | bytes | tuple[tuple[str, Scalar], ...]
-type FrameKey = tuple[str, DefinitionRef, FrameContent]
+type FrameKey = tuple[str, DefinitionRef, FrameContent, Scalar]
 type RepeatKey = tuple[object, FrameKey]
 type EchoKey = tuple[str, FrameKey]
 type StateListener = Callable[[DeviceSnapshot], None]
@@ -95,18 +95,19 @@ class _FrameHistory[Key]:
                 del self._deadlines[key]
 
 
-def _frame_key(frame: DecodedFrame) -> FrameKey:
+def _frame_key(frame: DecodedFrame, strategy: Strategy) -> FrameKey:
     content: FrameContent | None = frame.raw
     if content is None:
         content = tuple(sorted(frame.fields.items()))
-    return (frame.event.receiver_id, frame.protocol, content)
+    action = frame.fields["action"] if isinstance(strategy, SignalStrategy) else None
+    return (frame.event.receiver_id, frame.protocol, content, action)
 
 
 class DeviceRuntime:
     """The adapter-facing handle to one active device registration."""
 
     def __init__(
-        self, runtime: RFHubRuntime, instance: Instance, strategy: StructuredStrategy
+        self, runtime: RFHubRuntime, instance: Instance, strategy: Strategy
     ) -> None:
         self._runtime = runtime
         self._instance = instance
@@ -187,17 +188,16 @@ class DeviceRuntime:
     async def _dispatch(
         self, action: Action, effect: Effect, transmitter: _Transmitter
     ) -> None:
-        policy = self._strategy.codec.counter_policy
+        policy = self._strategy.counter_policy
         counter = None
         if policy is not None:
             counter = self._runtime._counters.reserve(self._instance, policy)
         signal = self._strategy.prepare_tx(self._instance, action, counter=counter)
-        echo = self._tx_echo(signal)
+        echoes = self._tx_echoes(signal)
         prior_rx = {name: self._rx_versions.get(name) for name in effect.changes}
         duration = sum(abs(pulse) for pulse in signal.timings_us) * signal.total_frames
         transmitter.next_send = self._runtime._clock() + duration / 1_000_000
-        if echo is not None:
-            self._runtime._pending_echoes.add(echo)
+        self._runtime._pending_echoes.update(echoes)
 
         origin: StateOrigin | None = None
         try:
@@ -215,12 +215,12 @@ class DeviceRuntime:
         else:
             origin = StateOrigin.TX_ASSUMED
         finally:
-            if echo is not None:
-                self._runtime._pending_echoes.remove(echo)
-                if origin is not None:
-                    now = self._runtime._clock()
-                    window = self._runtime._rx_window(self._strategy.codec.ref)
-                    deadline = max(now, transmitter.next_send) + window
+            self._runtime._pending_echoes.difference_update(echoes)
+            if echoes and origin is not None:
+                now = self._runtime._clock()
+                window = self._runtime._rx_window(self._strategy.rx_ref)
+                deadline = max(now, transmitter.next_send) + window
+                for echo in echoes:
                     self._runtime._echoes.remember(echo, now, deadline)
 
             if origin is not None and not self._closed:
@@ -231,18 +231,18 @@ class DeviceRuntime:
                 }
                 self._apply(changes, origin)
 
-    def _tx_echo(self, signal: TxSignal) -> EchoKey | None:
+    def _tx_echoes(self, signal: TxSignal) -> tuple[EchoKey, ...]:
         receiver = self._binding.status.rx_id
         if receiver is None:
-            return None
+            return ()
 
         event = RxSignal(
             receiver, signal.timings_us, signal.frequency_hz, signal.modulation
         )
-        frames = self._strategy.codec.decode(event)
-        if len(frames) == 1:
-            return (self._instance.id, _frame_key(frames[0]))
-        return None
+        return tuple(
+            (self._instance.id, _frame_key(frame, self._strategy))
+            for frame in self._strategy.echo_frames(event)
+        )
 
     def _receive(self, signal: RxSignal) -> None:
         if not self._closed:
@@ -330,17 +330,16 @@ class RFHubRuntime:
         """Validate, bind and return a new active device handle."""
         strategy = self._catalog.strategy(instance.profile)
         strategy.validate_instance(instance)
-        codec = strategy.codec
         group = instance.counter_group
-        self._validate_registration(instance, codec.counter_policy)
+        self._validate_registration(instance, strategy.counter_policy)
 
         tx = (
-            RadioTarget(instance.tx_id, codec.frequency_hz, codec.modulation)
+            RadioTarget(instance.tx_id, strategy.frequency_hz, strategy.modulation)
             if instance.tx_id is not None
             else None
         )
         rx = (
-            RadioTarget(instance.rx_id, codec.frequency_hz, codec.modulation)
+            RadioTarget(instance.rx_id, strategy.frequency_hz, strategy.modulation)
             if instance.rx_id is not None
             else None
         )
@@ -354,14 +353,14 @@ class RFHubRuntime:
         try:
             # Binding can notify existing listeners synchronously. They may register
             # another device before this binding is ready to be published.
-            self._validate_registration(instance, codec.counter_policy)
+            self._validate_registration(instance, strategy.counter_policy)
             self._validate_rx_binding(device)
         except ContractError:
             device._binding.async_close()
             raise
         self._devices[instance.id] = device
         if group is not None:
-            self._group_policies[group] = codec.counter_policy
+            self._group_policies[group] = strategy.counter_policy
         device._update_status(device._binding.status)
         return device
 
@@ -381,12 +380,28 @@ class RFHubRuntime:
         if instance.rx_id is None:
             return
         receiver = device._binding.status.rx_id or instance.rx_id
+        strategy = device._strategy
         for other in self._devices.values():
             bound = other._instance
             other_receiver = other._binding.status.rx_id or bound.rx_id
+            if receiver != other_receiver:
+                continue
+            other_strategy = other._strategy
+            if isinstance(strategy, SignalStrategy) and isinstance(
+                other_strategy, SignalStrategy
+            ):
+                for name, signal in strategy.rx_signals.items():
+                    for other_name, other_signal in other_strategy.rx_signals.items():
+                        if signal.overlaps(other_signal):
+                            raise ContractError(
+                                "rx_id",
+                                f"RX action {name!r} overlaps action {other_name!r} of instance {bound.id!r}",
+                            )
+                continue
             if (
-                receiver != other_receiver
-                or device._strategy.codec.ref != other._strategy.codec.ref
+                not isinstance(strategy, StructuredStrategy)
+                or not isinstance(other_strategy, StructuredStrategy)
+                or strategy.rx_ref != other_strategy.rx_ref
             ):
                 continue
             common = instance.identity.keys() & bound.identity.keys()
@@ -435,13 +450,19 @@ class RFHubRuntime:
         self, signal: RxSignal, now: float, candidates: tuple[DeviceRuntime, ...]
     ) -> None:
         protocols: dict[DefinitionRef, list[DeviceRuntime]] = {}
+        registered: list[tuple[DeviceRuntime, DecodedFrame]] = []
         for device in candidates:
-            codec = device._strategy.codec
-            if signal.frequency_hz not in (None, codec.frequency_hz):
+            strategy = device._strategy
+            if signal.frequency_hz not in (None, strategy.frequency_hz):
                 continue
-            if signal.modulation not in (None, codec.modulation):
+            if signal.modulation not in (None, strategy.modulation):
                 continue
-            protocols.setdefault(codec.ref, []).append(device)
+            if isinstance(strategy, StructuredStrategy):
+                protocols.setdefault(strategy.rx_ref, []).append(device)
+                continue
+            registered.extend((device, frame) for frame in strategy.decode(signal))
+            if len(registered) > 1:
+                return
 
         routed: list[tuple[DeviceRuntime, DecodedFrame]] = []
         matched_protocol = None
@@ -450,22 +471,25 @@ class RFHubRuntime:
                 matches = [
                     device
                     for device in devices
-                    if device._strategy.matches(
+                    if isinstance(device._strategy, StructuredStrategy)
+                    and device._strategy.matches(
                         device._instance, frame, receiver_id=signal.receiver_id
                     )
                 ]
                 if not matches:
                     continue
+                if registered:
+                    return
                 if matched_protocol is not None and matched_protocol != ref:
                     return
                 matched_protocol = ref
                 if len(matches) == 1:
                     routed.append((matches[0], frame))
 
-        for device, frame in routed:
+        for device, frame in registered or routed:
             if not self._is_receiving(device, signal.receiver_id):
                 continue
-            fingerprint = _frame_key(frame)
+            fingerprint = _frame_key(frame, device._strategy)
             echo = (device._instance.id, fingerprint)
             if echo in self._pending_echoes or self._echoes.contains(echo, now):
                 continue
