@@ -19,6 +19,7 @@ from .contracts import (
     Instance,
     RxSignal,
     Scalar,
+    StateOrigin,
     TxSignal,
 )
 from .ventisol_rf32 import CODEC
@@ -173,16 +174,23 @@ class StructuredStrategy:
             return ()
         return self.codec.decode(event)
 
-    def matches(self, instance: Instance, frame: DecodedFrame) -> bool:
+    def matches(
+        self, instance: Instance, frame: DecodedFrame, *, receiver_id: str | None = None
+    ) -> bool:
         self.validate_instance(instance)
         return (
-            instance.rx_id == frame.event.receiver_id
+            (receiver_id if receiver_id is not None else instance.rx_id)
+            == frame.event.receiver_id
             and frame.protocol == self.codec.ref
             and all(
                 type(frame.fields.get(name)) is int and frame.fields[name] == value
                 for name, value in instance.identity.items()
             )
         )
+
+    def rx_origin(self, frame: DecodedFrame) -> StateOrigin:
+        """Classify a decoded command as an observation of the remote control."""
+        return StateOrigin.RX_OBSERVED
 
     def effect(self, frame: DecodedFrame) -> Effect:
         if "rx" not in self.profile.capabilities:

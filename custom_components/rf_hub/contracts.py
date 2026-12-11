@@ -27,6 +27,15 @@ class TransportFailureKind(StrEnum):
     UNCERTAIN = "uncertain"
 
 
+class StateOrigin(StrEnum):
+    """Evidence behind an individual device state field."""
+
+    UNKNOWN = "unknown"
+    TX_ASSUMED = "tx_assumed"
+    RX_OBSERVED = "rx_observed"
+    DEVICE_REPORTED = "device_reported"
+
+
 class TransportError(RuntimeError):
     """An operational failure from a radio adapter."""
 
@@ -101,7 +110,7 @@ class TxSignal:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, weakref_slot=True)
 class RxSignal:
     """Captured pulses in µs, with optional frequency in Hz and modulation.
 
@@ -193,7 +202,11 @@ class RadioTransport(Protocol):
         on_signal: Callable[[RxSignal], None] | None = None,
         on_status: Callable[[TransportStatus], None] | None = None,
     ) -> TransportBinding:
-        """Bind a consumer. Read status for the initial value, then observe changes."""
+        """Bind a consumer. Read status for the initial value, then observe changes.
+
+        Deliver each capture as a new signal object, shared by all callbacks
+        for that capture on the receiver.
+        """
         ...
 
 
@@ -310,6 +323,12 @@ class Codec(Protocol):
 
     @property
     def ref(self) -> DefinitionRef: ...
+
+    @property
+    def frequency_hz(self) -> int: ...
+
+    @property
+    def modulation(self) -> str: ...
 
     @property
     def field_ranges(self) -> Mapping[str, tuple[int, int]]: ...
