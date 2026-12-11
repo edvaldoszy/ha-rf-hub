@@ -7,13 +7,22 @@ RF Hub connects radio-frequency (RF) devices to Home Assistant through its `radi
 - Home Assistant Core 2026.12.0 or later.
 - A Home Assistant radio or proxy that exposes the transmit or receive capabilities required by your device profile. Check the [compatibility list](docs/compatibility.md) for profile-specific requirements.
 
-## Install
+<!-- ha-marketplace:exclude-start -->
 
-1. Copy the complete `custom_components/rf_hub` directory into your Home Assistant configuration's `custom_components` directory and restart Home Assistant.
-2. Open **Settings → Devices & services → Add integration → RF Hub**.
-3. Select your device in the **Profile** list, fill in the requested details and select the compatible radios shown in the form.
+## Install from the Marketplace
 
-See the [installation guide](docs/local-installation.md) for disposable Docker setup, reconfiguration and removal.
+[![Open RF Hub in your Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=edvaldoszy&repository=ha-rf-hub&category=integration)
+
+Open the link in your Home Assistant instance, add the repository if prompted, and select **Install**. Restart Home Assistant if prompted.
+
+<!-- ha-marketplace:exclude-end -->
+
+## Configure a device
+
+1. Open **Settings → Devices & services → Add integration → RF Hub**.
+2. Select your device in the **Profile** list, fill in the requested details and select the compatible radios shown in the form.
+
+See the [installation guide](docs/local-installation.md) for manual installation, reconfiguration, updates and removal.
 
 ## Request device support
 

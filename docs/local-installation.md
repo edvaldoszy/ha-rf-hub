@@ -1,8 +1,28 @@
 # Install RF Hub
 
+RF Hub requires Home Assistant Core 2026.12.0 or later. See the [compatibility list](compatibility.md) for supported profiles and radio requirements.
+
+## Install from the Marketplace
+
+1. Open [RF Hub in the Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=edvaldoszy&repository=ha-rf-hub&category=integration). If prompted, connect your GitHub account and add RF Hub as a custom repository.
+2. Select **Install**, confirm the version, and restart Home Assistant if prompted.
+3. Follow [Add a device](#add-a-device).
+
+You can also enter `edvaldoszy/ha-rf-hub` under **Settings → Marketplace → Add from link**.
+
+### Update a Marketplace installation
+
+When a new RF Hub version is available, go to **Settings → Updates**, review the release notes and install the update. Restart Home Assistant to apply it. For repositories added by link, the Marketplace checks for updates through the GitHub connection. [Home Assistant Marketplace guide](https://www.home-assistant.io/integrations/marketplace/#keeping-installations-up-to-date)
+
+### Remove a Marketplace installation
+
+1. Remove the RF Hub entries under **Settings → Devices & services**. Removing an entry also removes its devices and entities.
+2. If Home Assistant offers to uninstall RF Hub after you remove the last entry, confirm. You can also open RF Hub under **Settings → Marketplace** and select **Uninstall** from the three-dot menu.
+3. Restart Home Assistant if prompted.
+
 ## Install manually
 
-Copy the complete `custom_components/rf_hub` directory into the `custom_components` directory of your Home Assistant configuration. Restart Home Assistant, then follow [Add a device](#add-a-device). This integration requires Core 2026.12.0 or later. See the [compatibility list](compatibility.md) for supported profiles and radio requirements.
+Copy the complete `custom_components/rf_hub` directory into the `custom_components` directory of your Home Assistant configuration. Restart Home Assistant, then follow [Add a device](#add-a-device).
 
 To remove RF Hub, delete its entries in **Settings → Devices & services**, remove `custom_components/rf_hub` from the configuration and restart Home Assistant. To reinstall an earlier version when one is available, back up the configuration and replace the entire integration directory with the files from that version before restarting.
 
