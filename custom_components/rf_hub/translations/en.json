@@ -1,0 +1,23 @@
+{
+  "entity": {
+    "fan": {
+      "fan": {
+        "state_attributes": {
+          "rf_sync": {
+            "name": "RF synchronization",
+            "state": {
+              "disabled": "Disabled",
+              "active": "Active",
+              "unavailable": "Unavailable"
+            }
+          }
+        }
+      }
+    },
+    "button": {
+      "timer_1h": { "name": "1-hour timer" },
+      "timer_2h": { "name": "2-hour timer" },
+      "timer_4h": { "name": "4-hour timer" }
+    }
+  }
+}
