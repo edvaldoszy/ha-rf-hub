@@ -22,7 +22,7 @@ Open the link in your Home Assistant instance, add the repository if prompted, a
 1. Open **Settings → Devices & services → Add integration → RF Hub**.
 2. Select your device in the **Profile** list, fill in the requested details and select the compatible radios shown in the form.
 
-See the [installation guide](docs/local-installation.md) for manual installation, reconfiguration, updates and removal.
+With a compatible receiver, you can identify a Ventisol Aires that uses a Ventisol RF32 remote. Manual address entry is available for transmit-only installations. See the [installation guide](docs/local-installation.md#add-a-device) for both setup methods.
 
 ## Request device support
 

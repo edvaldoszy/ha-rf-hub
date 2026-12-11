@@ -11,13 +11,15 @@ from custom_components.rf_hub.contracts import (
     CounterPolicy,
     CounterState,
     DefinitionRef,
+    IdentificationOutcome,
     Instance,
     RxSignal,
     TransportError,
     TransportFailureKind,
     TxSignal,
 )
-from custom_components.rf_hub.ventisol_rf32 import CODEC, format_address
+from custom_components.rf_hub.profile import Catalog, builtin_catalog
+from custom_components.rf_hub.ventisol_rf32 import CODEC, encode_timings, format_address
 
 _VECTORS = json.loads(
     (
@@ -26,6 +28,137 @@ _VECTORS = json.loads(
 )
 _TX_BY_ID = {vector["id"]: vector for vector in _VECTORS["tx"]}
 _PROFILE = DefinitionRef("ventisol.aires", 1)
+
+
+def _capture(address=0, *, command=16, counter=0, repeats=1):
+    signal = CODEC.encode({"address": address, "command": command, "counter": counter})
+    return RxSignal("receiver", signal.timings_us * repeats)
+
+
+@pytest.mark.parametrize("address", [0, 0xFFFFF])
+@pytest.mark.parametrize("second_counter", [0, 2], ids=["wrap", "skipped"])
+def test_identification_requires_two_acts_and_supports_counter_wrap(
+    address, second_counter
+):
+    identification = builtin_catalog().strategy(_PROFILE).identification
+    assert identification.test_action.id == "speed_1"
+    session = identification.new_session()
+    burst = _capture(address, counter=7, repeats=10)
+
+    assert (
+        session.observe(burst, now=0, confirming=False) is IdentificationOutcome.WAITING
+    )
+    assert session.identity == {"address": address}
+    assert session.quiet_until == 0.5
+    assert (
+        session.observe(burst, now=0.25, confirming=False)
+        is IdentificationOutcome.WAITING
+    )
+    assert session.quiet_until == 0.75
+
+    second = _capture(address, counter=second_counter)
+    assert (
+        session.observe(second, now=0.5, confirming=True)
+        is IdentificationOutcome.WAITING
+    )
+    assert (
+        session.observe(burst, now=0.75, confirming=True)
+        is IdentificationOutcome.WAITING
+    )
+    assert (
+        session.observe(second, now=1, confirming=True)
+        is IdentificationOutcome.CONFIRMED
+    )
+    assert identification.format_identity(session.identity) == f"{address:05X}"
+    assert identification.new_session().identity is None
+
+
+@pytest.mark.parametrize(
+    "capture",
+    [
+        _capture(command=22),
+        replace(_capture(), timings_us=(220, -760) * 31),
+        replace(_capture(), timings_us=(100, -880) + _capture().timings_us[2:]),
+        replace(_capture(), timings_us=tuple(encode_timings(0x803))),
+        replace(_capture(), frequency_hz=315_000_000),
+        replace(_capture(), modulation="FSK"),
+        replace(_capture(), timings_us=_capture().timings_us + _capture(1).timings_us),
+    ],
+    ids=["command", "short", "timing", "checksum", "frequency", "modulation", "mixed"],
+)
+def test_identification_ignores_invalid_or_ambiguous_observations(capture):
+    session = builtin_catalog().strategy(_PROFILE).identification.new_session()
+    assert (
+        session.observe(capture, now=0, confirming=False)
+        is IdentificationOutcome.INCOMPATIBLE
+    )
+    assert session.identity is None
+    assert session.quiet_until is None
+
+
+def test_identification_rejects_second_address():
+    session = builtin_catalog().strategy(_PROFILE).identification.new_session()
+    session.observe(_capture(1, counter=1), now=0, confirming=False)
+    assert (
+        session.observe(_capture(2, counter=2), now=1, confirming=True)
+        is IdentificationOutcome.MISMATCH
+    )
+
+
+def test_identification_decodes_frozen_vector_and_waits_for_release():
+    vector = _TX_BY_ID["tx_speed_1"]
+    signal = RxSignal("receiver", tuple(vector["timings_us"]))
+    session = builtin_catalog().strategy(_PROFILE).identification.new_session()
+    for now in (0, 0.25, 0.5, 0.75, 1):
+        assert (
+            session.observe(signal, now=now, confirming=False)
+            is IdentificationOutcome.WAITING
+        )
+        assert session.quiet_until == now + 0.5
+    assert session.identity == {"address": vector["fields"]["address"]}
+
+
+def test_identification_is_optional_in_catalog():
+    catalog = builtin_catalog()
+    plain_catalog = Catalog(catalog.protocols, catalog.profiles)
+    assert plain_catalog.strategy(_PROFILE).identification is None
+
+
+@pytest.mark.parametrize(
+    ("text", "canonical"),
+    [("0", "00000"), (" 0x09ed0 ", "09ED0"), ("0Xfffff", "FFFFF")],
+)
+def test_manual_setup_identity_matches_existing_config_entry_key(text, canonical):
+    catalog = builtin_catalog()
+    assert list(catalog.setup_profiles.items()) == [(_PROFILE, "Ventisol Aires")]
+    strategy = catalog.strategy(_PROFILE)
+    value = strategy.parse_identity("address", text)
+    assert strategy.identity_key({"address": value}) == canonical
+    assert strategy.identification.format_identity({"address": value}) == canonical
+    assert strategy.identity_example("address") == "09ED0"
+    assert strategy.identity_description_key("address") == "hexadecimal"
+    assert strategy.test_action.id == "speed_1"
+    assert strategy.supports_sync is True
+
+
+@pytest.mark.parametrize(
+    "text", ["", "0x", "100000", "0x100000", "-12", "12_34", "12z"]
+)
+def test_manual_setup_rejects_invalid_rf32_addresses(text):
+    strategy = builtin_catalog().strategy(_PROFILE)
+    with pytest.raises(ContractError, match="address"):
+        strategy.parse_identity("address", text)
+
+
+def test_setup_defaults_for_structured_profile_without_manual_codec_metadata():
+    builtin = builtin_catalog()
+    strategy = Catalog(builtin.protocols, builtin.profiles).strategy(_PROFILE)
+    assert strategy.parse_identity("address", "1234") == 1234
+    assert strategy.identity_key({"address": 1234}) == "1234"
+    assert strategy.identity_example("address") is None
+    assert strategy.identity_description_key("address") == "decimal"
+    assert strategy.test_action is None
+    assert strategy.supports_sync is False
 
 
 @pytest.mark.parametrize("vector", _VECTORS["tx"], ids=lambda vector: vector["id"])

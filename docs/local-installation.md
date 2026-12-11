@@ -50,8 +50,14 @@ Open `http://127.0.0.1:8123` and complete onboarding. If port 8123 is in use, ch
 1. Add your radio or proxy through its Home Assistant integration. Check that it exposes Home Assistant `radio_frequency` radios that meet the requirements of your device profile.
 2. Open **Settings → Devices & services → Add integration** and select **RF Hub**.
 3. Select your device in the **Profile** list. If it is missing, [request device support on GitHub](https://github.com/edvaldoszy/ha-rf-hub/issues/new) and include its brand and exact model.
-4. Enter a device name and the details requested by the form. Select the compatible radios for the profile. If the form offers **No receiver**, choose it to operate without receiving RF commands.
-5. Submit the form and open the new device to see the entities provided by the selected profile.
+4. Enter a device name. Under **RF connection**, choose a compatible transmitter and, if available, a receiver. Under **Device identification**, choose a setup method.
+
+   - **Identify with the remote (recommended).** Select an online receiver and start identification with the original remote ready. Press and release the speed 1 button when prompted. When the first press is received, release the button and select **Ready for the second press**. Press and release it again at the second prompt. If identification fails, you can retry, change radios or enter the known address.
+   - **Enter the address manually.** For the Ventisol Aires, enter one to five hexadecimal digits. The `0x` prefix is optional. Choose **No receiver** to use a transmitter on its own.
+
+5. Review the device and address. Choose **Test device (recommended)** to check transmission, **Skip test and continue** to proceed without a verified response, or **Change identification** to edit the address, retry identification or change radios.
+6. To test a Ventisol Aires, turn it off with the remote and wait for the blades to stop. Select **Send test command**, then say whether the fan started at speed 1. If the fan did not respond, you can repeat the test or review the radios and address. You can also return to the device review without confirming the response.
+7. Check the summary under **Complete setup**. If you selected a receiver and want Home Assistant to update the fan state from remote commands, keep **Synchronize with physical remote** enabled. Finish setup and open the new device to see its controls.
 
 For profiles that transmit, try a control provided by the device in Home Assistant. For profiles that update entity state from incoming RF signals, trigger a supported signal and check the entity under **Developer tools → States**. If the entity exposes `rf_sync`, `active` means the receiver is listening.
 
@@ -59,7 +65,7 @@ To replace a radio, open the RF Hub entry menu and select **Reconfigure**. Selec
 
 ## Verify with simulated radios
 
-Run the installation integration tests in the same Core image. They register simulated radios using Home Assistant's `radio_frequency` API and exercise device setup, entity controls and signal reception. The test container has its network disabled.
+Run the installation integration tests in the same Core image. They register simulated radios using Home Assistant's `radio_frequency` API and exercise automatic identification, manual setup, entity controls and signal reception. The test container has its network disabled.
 
 ```sh
 rf_hub_tools=$(mktemp -d)

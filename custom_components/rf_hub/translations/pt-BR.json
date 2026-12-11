@@ -3,37 +3,320 @@
     "step": {
       "user": {
         "title": "Adicionar um dispositivo RF",
+        "description": "Escolha o perfil do dispositivo e como o RF Hub vai se conectar a ele.\n\n{automatic_status}",
         "data": {
           "profile": "Perfil",
-          "name": "Nome",
-          "address": "Endereço",
-          "tx": "Transmissor",
-          "rx": "Receptor"
+          "name": "Nome"
         },
-        "data_description": {
-          "address": "Informe o endereço do dispositivo em hexadecimal, como 0x123AB.",
-          "rx": "Selecione um receptor para sincronizar o ventilador com os comandos do controle remoto."
+        "sections": {
+          "rf_connection": {
+            "name": "Conexão RF",
+            "data": {
+              "tx": "Transmissor",
+              "rx": "Receptor"
+            },
+            "data_description": {
+              "tx": "Envia comandos ao dispositivo.",
+              "rx": "Recebe sinais do controle remoto ou do dispositivo."
+            }
+          },
+          "identification": {
+            "name": "Identificação do dispositivo",
+            "data": {
+              "setup_method": "Método de configuração",
+              "address": "Endereço RF"
+            },
+            "data_description": {
+              "address": "{address_help} Exemplo: {address_example}."
+            }
+          }
         }
       },
       "reconfigure": {
         "title": "Trocar os rádios RF",
-        "data": { "tx": "Transmissor", "rx": "Receptor" },
+        "description": "Escolha os rádios deste dispositivo.",
+        "sections": {
+          "rf_connection": {
+            "name": "Conexão RF",
+            "data": {
+              "tx": "Transmissor",
+              "rx": "Receptor"
+            },
+            "data_description": {
+              "tx": "Envia comandos ao dispositivo.",
+              "rx": "Recebe sinais do controle remoto ou do dispositivo."
+            }
+          }
+        }
+      },
+      "prepare_identification": {
+        "title": "Prepare a identificação",
+        "description": "Tenha o controle original em mãos. Você vai pressionar e soltar o botão **{button}** duas vezes. Aguarde a próxima instrução antes de pressionar novamente.",
+        "menu_options": {
+          "capture_first": "Iniciar identificação",
+          "manual_address": "Informar endereço manualmente",
+          "change_connection_menu": "Alterar conexão RF"
+        },
+        "menu_option_descriptions": {
+          "capture_first": "Escute o controle pelo receptor selecionado.",
+          "manual_address": "Continue usando o endereço RF do dispositivo.",
+          "change_connection_menu": "Selecione um transmissor ou receptor compatível."
+        }
+      },
+      "capture_first": {
+        "title": "Identifique o dispositivo"
+      },
+      "capture_second_ready": {
+        "title": "Prepare o segundo acionamento",
+        "description": "Primeiro acionamento recebido. Solte o botão **{button}**. Quando estiver pronto, avance e aguarde a segunda instrução.",
+        "menu_options": {
+          "capture_second": "Pronto para o segundo acionamento",
+          "manual_address": "Informar endereço manualmente",
+          "change_connection_menu": "Alterar conexão RF"
+        },
+        "menu_option_descriptions": {
+          "capture_second": "Escute um novo acionamento do mesmo controle.",
+          "manual_address": "Continue usando o endereço RF do dispositivo.",
+          "change_connection_menu": "Selecione um transmissor ou receptor compatível."
+        }
+      },
+      "capture_second": {
+        "title": "Identifique o dispositivo"
+      },
+      "recovery": {
+        "title": "Retomar a identificação",
+        "description": "{reason}",
+        "menu_options": {
+          "prepare_identification": "Tentar novamente",
+          "change_connection_menu": "Alterar conexão RF",
+          "manual_address": "Informar endereço manualmente",
+          "review": "Voltar à revisão do dispositivo"
+        },
+        "menu_option_descriptions": {
+          "prepare_identification": "Reinicie a identificação com o receptor selecionado.",
+          "change_connection_menu": "Selecione um transmissor ou receptor compatível.",
+          "manual_address": "Continue usando o endereço RF do dispositivo.",
+          "review": "Mantenha a configuração atual."
+        }
+      },
+      "manual_address": {
+        "title": "Informe o endereço do dispositivo",
+        "description": "Informe o endereço RF conhecido do dispositivo.",
+        "data": {
+          "address": "Endereço RF",
+          "back": "Voltar às opções de identificação"
+        },
         "data_description": {
-          "rx": "Selecione um receptor ou escolha Sem receptor para desativar a sincronização."
+          "address": "{address_help} Exemplo: {address_example}.",
+          "back": "Mantenha o último endereço validado."
+        }
+      },
+      "review": {
+        "title": "Dispositivo identificado",
+        "description": "Seu controle foi identificado.\n\n**Dispositivo:** {name}\n\n**Endereço RF:** `{address}`\n\n{test_status}\n\n{test_availability}",
+        "menu_options": {
+          "prepare_test": "Testar dispositivo (recomendado)",
+          "finish": "Pular teste e continuar",
+          "change_identification": "Alterar identificação",
+          "finish_review": "Avançar para conclusão"
+        },
+        "menu_option_descriptions": {
+          "prepare_test": "Verifique se o dispositivo responde a comandos RF.",
+          "finish": "Revise os ajustes finais e prossiga sem um teste confirmado.",
+          "change_identification": "Identifique novamente o controle, edite o endereço ou altere os rádios.",
+          "finish_review": "Revise os ajustes finais antes de salvar o dispositivo."
+        }
+      },
+      "review_manual": {
+        "title": "Revisar dispositivo",
+        "description": "Revise a configuração do dispositivo.\n\n**Dispositivo:** {name}\n\n**Endereço RF:** `{address}`\n\n{test_status}\n\n{test_availability}",
+        "menu_options": {
+          "prepare_test": "Testar dispositivo (recomendado)",
+          "finish": "Pular teste e continuar",
+          "change_identification": "Alterar identificação",
+          "finish_review": "Avançar para conclusão"
+        },
+        "menu_option_descriptions": {
+          "prepare_test": "Verifique se o dispositivo responde a comandos RF.",
+          "finish": "Revise os ajustes finais e prossiga sem um teste confirmado.",
+          "change_identification": "Identifique novamente o controle, edite o endereço ou altere os rádios.",
+          "finish_review": "Revise os ajustes finais antes de salvar o dispositivo."
+        }
+      },
+      "change_identification": {
+        "title": "Alterar identificação",
+        "description": "Escolha como atualizar a configuração do dispositivo.",
+        "menu_options": {
+          "prepare_identification": "Identificar novamente pelo controle",
+          "change_connection_menu": "Alterar conexão RF",
+          "manual_address": "Informar endereço manualmente",
+          "review": "Voltar à revisão do dispositivo"
+        },
+        "menu_option_descriptions": {
+          "prepare_identification": "Capture novos acionamentos do controle remoto.",
+          "change_connection_menu": "Selecione um transmissor ou receptor compatível.",
+          "manual_address": "Continue usando o endereço RF do dispositivo.",
+          "review": "Mantenha a configuração atual."
+        }
+      },
+      "change_connection_menu": {
+        "title": "Alterar conexão RF",
+        "description": "Revise os rádios selecionados para este dispositivo.",
+        "menu_options": {
+          "change_connection": "Selecionar rádios",
+          "back_to_connection_origin": "Voltar",
+          "review": "Voltar à revisão do dispositivo"
+        },
+        "menu_option_descriptions": {
+          "change_connection": "Abra os ajustes de conexão RF.",
+          "back_to_connection_origin": "Mantenha os rádios selecionados e retorne à etapa anterior.",
+          "review": "Mantenha a configuração atual."
+        }
+      },
+      "change_connection": {
+        "title": "Selecione os rádios RF",
+        "description": "Selecione rádios compatíveis com este dispositivo.",
+        "sections": {
+          "rf_connection": {
+            "name": "Conexão RF",
+            "data": {
+              "tx": "Transmissor",
+              "rx": "Receptor"
+            },
+            "data_description": {
+              "tx": "Envia comandos ao dispositivo.",
+              "rx": "Recebe sinais do controle remoto ou do dispositivo."
+            }
+          }
+        },
+        "data": {
+          "back": "Voltar sem alterar os rádios"
+        },
+        "data_description": {
+          "back": "Mantenha os rádios selecionados anteriormente."
+        }
+      },
+      "prepare_test": {
+        "title": "Prepare o teste de transmissão",
+        "description": "{test_instruction}",
+        "menu_options": {
+          "test_transmission": "Enviar comando de teste",
+          "review": "Voltar à revisão do dispositivo"
+        },
+        "menu_option_descriptions": {
+          "test_transmission": "Envie agora o comando de teste ao dispositivo selecionado.",
+          "review": "Volte sem enviar um comando."
+        }
+      },
+      "test_transmission": {
+        "title": "Teste de transmissão"
+      },
+      "test_result": {
+        "title": "O dispositivo respondeu?",
+        "description": "{expected_result}",
+        "menu_options": {
+          "confirm_test": "Sim, funcionou",
+          "decline_test": "Não, ele não respondeu",
+          "prepare_test": "Repetir teste",
+          "review": "Voltar à revisão do dispositivo"
+        },
+        "menu_option_descriptions": {
+          "confirm_test": "Confirme que o dispositivo respondeu como esperado.",
+          "decline_test": "Verifique a conexão RF ou o endereço do dispositivo.",
+          "prepare_test": "Prepare o dispositivo e envie o teste novamente.",
+          "review": "Mantenha a configuração atual."
+        }
+      },
+      "test_recovery": {
+        "title": "Resolver o teste de transmissão",
+        "description": "{reason}",
+        "menu_options": {
+          "prepare_test": "Repetir teste",
+          "change_connection_menu": "Alterar conexão RF",
+          "manual_address": "Informar endereço manualmente",
+          "prepare_identification": "Identificar novamente pelo controle",
+          "review": "Voltar à revisão do dispositivo"
+        },
+        "menu_option_descriptions": {
+          "prepare_test": "Prepare o dispositivo e envie o teste novamente.",
+          "change_connection_menu": "Selecione um transmissor ou receptor compatível.",
+          "manual_address": "Continue usando o endereço RF do dispositivo.",
+          "prepare_identification": "Capture novos acionamentos do controle remoto.",
+          "review": "Mantenha a configuração atual."
+        }
+      },
+      "finish": {
+        "title": "Concluir configuração",
+        "description": "**Dispositivo:** {name}\n\n**Perfil:** {profile}\n\n**Endereço RF:** `{address}`\n\n**Transmissor:** {tx}\n\n**Receptor:** {rx}\n\n**Teste de transmissão:** {test_status}",
+        "sections": {
+          "synchronization": {
+            "name": "Sincronização",
+            "data": {
+              "keep_receiver": "Sincronizar com o controle físico"
+            },
+            "data_description": {
+              "keep_receiver": "Atualiza o estado no Home Assistant ao receber comandos do controle físico."
+            }
+          }
+        },
+        "data": {
+          "back": "Voltar à revisão do dispositivo"
+        },
+        "data_description": {
+          "back": "Mantenha sua escolha de sincronização e revise o dispositivo antes de salvar."
+        }
+      },
+      "finish_without_sync": {
+        "title": "Concluir configuração",
+        "description": "**Dispositivo:** {name}\n\n**Perfil:** {profile}\n\n**Endereço RF:** `{address}`\n\n**Transmissor:** {tx}\n\n**Receptor:** {rx}\n\n**Teste de transmissão:** {test_status}",
+        "menu_options": {
+          "create_device": "Concluir configuração",
+          "review": "Voltar à revisão do dispositivo"
+        },
+        "menu_option_descriptions": {
+          "create_device": "Salve o dispositivo com os ajustes acima.",
+          "review": "Mantenha a configuração atual."
+        }
+      },
+      "finish_recovery": {
+        "title": "Verifique a conexão RF",
+        "description": "{reason}",
+        "menu_options": {
+          "finish": "Tentar concluir novamente",
+          "change_connection_menu": "Alterar conexão RF",
+          "review": "Voltar à revisão do dispositivo"
+        },
+        "menu_option_descriptions": {
+          "finish": "Tente novamente com os ajustes atuais.",
+          "change_connection_menu": "Selecione um transmissor ou receptor compatível.",
+          "review": "Mantenha a configuração atual."
         }
       }
     },
     "error": {
-      "invalid_address": "Informe de um a cinco dígitos hexadecimais, com prefixo 0x opcional.",
+      "invalid_address": "Informe um endereço RF válido para este perfil.",
       "invalid_name": "Informe um nome para o dispositivo.",
       "invalid_profile": "Selecione um perfil disponível.",
       "invalid_receiver": "Selecione um receptor compatível ou escolha Sem receptor.",
       "invalid_transmitter": "Selecione um transmissor compatível.",
-      "no_transmitters": "Adicione ou habilite um transmissor RF compatível com 433,92 MHz OOK no Home Assistant e envie este formulário novamente."
+      "no_transmitters": "Adicione ou ative no Home Assistant um transmissor RF compatível com este perfil.",
+      "receiver_unavailable": "Selecione um receptor compatível e disponível.",
+      "transmitter_unavailable": "O transmissor selecionado está indisponível.",
+      "capture_timeout": "O tempo para identificar o controle terminou.",
+      "identity_mismatch": "O segundo acionamento veio de outro controle.",
+      "test_failed": "O transmissor não conseguiu enviar o comando de teste.",
+      "test_uncertain": "Não foi possível confirmar o envio. Verifique o ventilador antes de tentar novamente.",
+      "no_receivers": "Adicione ou ative no Home Assistant um receptor RF compatível com este perfil.",
+      "invalid_identity": "Informe um valor RF válido para este perfil."
     },
     "abort": {
       "already_configured": "Este endereço já está configurado para este perfil.",
       "invalid_profile": "A revisão do perfil salvo é inválida ou está indisponível."
+    },
+    "progress": {
+      "capture_first": "Pressione e solte **{button}** no controle original. (1 de 2)",
+      "capture_second": "Pressione e solte **{button}** novamente no mesmo controle. (2 de 2)",
+      "test_transmission": "Enviando o comando de teste…"
     }
   },
   "selector": {
@@ -41,7 +324,66 @@
       "options": {
         "offline": "Offline",
         "missing": "Indisponível ou incompatível",
-        "none": "Sem receptor"
+        "none": "Sem receptor",
+        "no_automatic_receiver": "A identificação automática requer um receptor compatível e disponível.",
+        "not_applicable": "Não se aplica",
+        "none_selected": "Nenhum"
+      }
+    },
+    "setup_method": {
+      "options": {
+        "automatic": "Identificar pelo controle remoto (recomendado)",
+        "manual": "Informar endereço manualmente"
+      }
+    },
+    "identification_button": {
+      "options": {
+        "speed_1": "Velocidade 1"
+      }
+    },
+    "transmission_result": {
+      "options": {
+        "speed_1": "O comando de velocidade 1 foi enviado. O ventilador ligou na velocidade 1?",
+        "generic": "O comando de teste foi enviado. O dispositivo respondeu como esperado?"
+      }
+    },
+    "transmission_instruction": {
+      "options": {
+        "speed_1": "Desligue o ventilador pelo controle e aguarde as pás pararem. Depois, envie o teste e verifique se ele liga na velocidade 1.",
+        "generic": "Prepare-se para observar o dispositivo. Quando estiver pronto, envie o comando de teste e verifique se ele responde."
+      }
+    },
+    "test_status": {
+      "options": {
+        "not_tested": "Não testado",
+        "sent_unconfirmed": "Enviado, sem confirmação",
+        "confirmed_by_user": "Confirmado por você",
+        "failed": "Falhou"
+      }
+    },
+    "flow_reason": {
+      "options": {
+        "capture_timeout": "Nenhum sinal foi recebido antes do fim do tempo de captura.",
+        "capture_no_press": "Houve recepção de sinais, mas não foi possível distinguir o acionamento solicitado. Solte o botão antes de tentar novamente.",
+        "capture_incompatible": "Foram recebidos sinais, mas nenhum confirmou o acionamento solicitado.",
+        "identity_mismatch": "O segundo acionamento veio de outro controle.",
+        "receiver_unavailable": "O receptor selecionado ficou indisponível ou não conseguiu iniciar a escuta.",
+        "capture_failed": "O receptor não conseguiu concluir a captura.",
+        "transmitter_unavailable": "O transmissor selecionado está indisponível.",
+        "test_failed": "O transmissor não conseguiu enviar o comando de teste.",
+        "test_uncertain": "Não foi possível confirmar o envio. Verifique o dispositivo antes de tentar novamente.",
+        "test_no_response": "O dispositivo não respondeu como esperado. Você pode repetir o teste ou revisar a configuração RF.",
+        "test_unavailable": "Este perfil não oferece teste de transmissão.",
+        "invalid_transmitter": "Selecione um transmissor compatível.",
+        "invalid_receiver": "Selecione um receptor compatível ou escolha Sem receptor.",
+        "no_transmitters": "Adicione ou ative no Home Assistant um transmissor RF compatível com este perfil.",
+        "no_receivers": "Adicione ou ative no Home Assistant um receptor RF compatível com este perfil."
+      }
+    },
+    "identity_help": {
+      "options": {
+        "hexadecimal": "Informe o endereço hexadecimal. O prefixo 0x é opcional.",
+        "decimal": "Informe o endereço decimal."
       }
     }
   },
@@ -61,9 +403,15 @@
       }
     },
     "button": {
-      "timer_1h": { "name": "Temporizador de 1 hora" },
-      "timer_2h": { "name": "Temporizador de 2 horas" },
-      "timer_4h": { "name": "Temporizador de 4 horas" }
+      "timer_1h": {
+        "name": "Temporizador de 1 hora"
+      },
+      "timer_2h": {
+        "name": "Temporizador de 2 horas"
+      },
+      "timer_4h": {
+        "name": "Temporizador de 4 horas"
+      }
     }
   }
 }

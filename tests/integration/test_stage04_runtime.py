@@ -11,6 +11,7 @@ import pytest
 from custom_components.rf_hub.contracts import (
     Action,
     ContractError,
+    CounterState,
     DefinitionRef,
     Instance,
     RadioStatus,
@@ -363,6 +364,96 @@ def test_tx_serializes_by_instance_and_resolved_transmitter_with_independent_rad
             "current_direction": "reverse",
         }
         assert set(first.snapshot.origins.values()) == {"tx_assumed"}
+
+    asyncio.run(scenario())
+
+
+def test_setup_test_binds_tx_only_and_serializes_with_installed_devices():
+    async def scenario():
+        _, radio, runtime = setup_runtime()
+        radio.aliases["tx.alias"] = "tx"
+        active_device = runtime.register(fan("active", 1, rx=None))
+        preview = fan("preview", 2, tx="tx.alias")
+        counters = CounterState()
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def send(_signal):
+            if len(radio.sent) == 1:
+                assert len(radio.bindings) == 2
+                assert radio.bindings[-1].rx is None
+                entered.set()
+                await release.wait()
+
+        radio.on_send = send
+        test = asyncio.create_task(
+            runtime.async_send_test(preview, Action("speed_1"), counters=counters)
+        )
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        active = asyncio.create_task(active_device.async_send(Action("off")))
+        await asyncio.sleep(0)
+        assert radio.sent_fields() == [(2, 16, 0)]
+        release.set()
+        await asyncio.gather(test, active)
+        assert len(radio.bindings) == 1
+        await runtime.async_send_test(preview, Action("speed_1"), counters=counters)
+        assert len(radio.bindings) == 1
+        assert radio.sent_fields() == [(2, 16, 0), (1, 22, 0), (2, 16, 1)]
+        assert [time for time, _, _ in radio.sent] == pytest.approx(
+            [0.0, BURST, BURST * 2]
+        )
+        runtime.register(preview)
+        assert len(radio.bindings) == 2
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("failure", list(TransportFailureKind))
+def test_setup_test_releases_temporary_binding_after_transport_error(failure):
+    async def scenario():
+        _, radio, runtime = setup_runtime()
+        preview = fan("preview", 2)
+
+        async def reject(_signal):
+            raise TransportError(failure, "test failed")
+
+        radio.on_send = reject
+        with pytest.raises(TransportError) as raised:
+            await runtime.async_send_test(preview, Action("speed_1"))
+        assert raised.value.kind is failure
+        assert radio.sent_fields() == [(2, 16, 0)]
+        assert radio.bindings == []
+
+        radio.offline.add("tx")
+        with pytest.raises(TransportError) as raised:
+            await runtime.async_send_test(preview, Action("speed_1"))
+        assert raised.value.kind is TransportFailureKind.UNAVAILABLE
+        assert radio.sent_fields() == [(2, 16, 0)]
+        assert radio.bindings == []
+
+    asyncio.run(scenario())
+
+
+def test_setup_test_releases_temporary_binding_when_cancelled():
+    async def scenario():
+        _, radio, runtime = setup_runtime()
+        preview = fan("preview", 2)
+        entered = asyncio.Event()
+
+        async def send(_signal):
+            entered.set()
+            await asyncio.Future()
+
+        radio.on_send = send
+        task = asyncio.create_task(runtime.async_send_test(preview, Action("speed_1")))
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert radio.bindings == []
+        radio.on_send = None
+        await runtime.async_send_test(preview, Action("speed_1"))
+        assert [time for time, _, _ in radio.sent] == pytest.approx([0.0, BURST])
 
     asyncio.run(scenario())
 

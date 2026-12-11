@@ -341,6 +341,62 @@ class Codec(Protocol):
     def decode(self, event: RxSignal) -> tuple[DecodedFrame, ...]: ...
 
 
+class IdentificationOutcome(StrEnum):
+    """What an identification session learned from one capture."""
+
+    WAITING = "waiting"
+    INCOMPATIBLE = "incompatible"
+    CONFIRMED = "confirmed"
+    MISMATCH = "mismatch"
+
+
+class IdentificationSession(Protocol):
+    """Evidence gathered during one attempt to identify a device."""
+
+    @property
+    def identity(self) -> Fields | None:
+        """Return the first candidate, which remains provisional until confirmed."""
+        ...
+
+    @property
+    def quiet_until(self) -> float | None:
+        """Return the monotonic deadline before arming the second capture."""
+        ...
+
+    def observe(
+        self, signal: RxSignal, *, now: float, confirming: bool
+    ) -> IdentificationOutcome:
+        """Process one capture in the initial or explicitly armed second stage."""
+        ...
+
+
+class IdentificationStrategy(Protocol):
+    """Optional protocol-specific instructions and factory for a capture session."""
+
+    @property
+    def button_translation_key(self) -> str: ...
+
+    @property
+    def capture_timeout_seconds(self) -> float: ...
+
+    @property
+    def test_action(self) -> Action: ...
+
+    def new_session(self) -> IdentificationSession: ...
+
+    def format_identity(self, identity: Fields) -> str: ...
+
+
+@dataclass(frozen=True, slots=True)
+class IdentityInput:
+    """Protocol-specific text representation for one manual identity field."""
+
+    parse: Callable[[str], int]
+    format: Callable[[int], str]
+    example: str
+    description_key: str
+
+
 class TxStrategy(Protocol):
     """Operations supplied by a strategy with a TX direction."""
 

@@ -3,37 +3,320 @@
     "step": {
       "user": {
         "title": "Add an RF device",
+        "description": "Choose your device profile and how RF Hub will connect to it.\n\n{automatic_status}",
         "data": {
           "profile": "Profile",
-          "name": "Name",
-          "address": "Address",
-          "tx": "Transmitter",
-          "rx": "Receiver"
+          "name": "Name"
         },
-        "data_description": {
-          "address": "Enter the device address in hexadecimal, for example 0x123AB.",
-          "rx": "Select a receiver to synchronize the fan with remote control commands."
+        "sections": {
+          "rf_connection": {
+            "name": "RF connection",
+            "data": {
+              "tx": "Transmitter",
+              "rx": "Receiver"
+            },
+            "data_description": {
+              "tx": "Sends commands to your device.",
+              "rx": "Receives signals from your remote or device."
+            }
+          },
+          "identification": {
+            "name": "Device identification",
+            "data": {
+              "setup_method": "Setup method",
+              "address": "RF address"
+            },
+            "data_description": {
+              "address": "{address_help} Example: {address_example}."
+            }
+          }
         }
       },
       "reconfigure": {
         "title": "Change RF radios",
-        "data": { "tx": "Transmitter", "rx": "Receiver" },
+        "description": "Choose the radios for this device.",
+        "sections": {
+          "rf_connection": {
+            "name": "RF connection",
+            "data": {
+              "tx": "Transmitter",
+              "rx": "Receiver"
+            },
+            "data_description": {
+              "tx": "Sends commands to your device.",
+              "rx": "Receives signals from your remote or device."
+            }
+          }
+        }
+      },
+      "prepare_identification": {
+        "title": "Prepare identification",
+        "description": "Have the original remote ready. You will be asked to press and release **{button}** twice. Wait for the next instruction before pressing again.",
+        "menu_options": {
+          "capture_first": "Start identification",
+          "manual_address": "Enter the address manually",
+          "change_connection_menu": "Change RF connection"
+        },
+        "menu_option_descriptions": {
+          "capture_first": "Listen for your remote using the selected receiver.",
+          "manual_address": "Continue with the device’s RF address.",
+          "change_connection_menu": "Select a compatible transmitter or receiver."
+        }
+      },
+      "capture_first": {
+        "title": "Identify your device"
+      },
+      "capture_second_ready": {
+        "title": "Get ready for the second press",
+        "description": "First press received. Release **{button}**. When you are ready, continue and wait for the second instruction.",
+        "menu_options": {
+          "capture_second": "Ready for the second press",
+          "manual_address": "Enter the address manually",
+          "change_connection_menu": "Change RF connection"
+        },
+        "menu_option_descriptions": {
+          "capture_second": "Listen for a new press from the same remote.",
+          "manual_address": "Continue with the device’s RF address.",
+          "change_connection_menu": "Select a compatible transmitter or receiver."
+        }
+      },
+      "capture_second": {
+        "title": "Identify your device"
+      },
+      "recovery": {
+        "title": "Resume identification",
+        "description": "{reason}",
+        "menu_options": {
+          "prepare_identification": "Try again",
+          "change_connection_menu": "Change RF connection",
+          "manual_address": "Enter the address manually",
+          "review": "Back to device review"
+        },
+        "menu_option_descriptions": {
+          "prepare_identification": "Restart identification with the selected receiver.",
+          "change_connection_menu": "Select a compatible transmitter or receiver.",
+          "manual_address": "Continue with the device’s RF address.",
+          "review": "Keep your current configuration."
+        }
+      },
+      "manual_address": {
+        "title": "Enter the device address",
+        "description": "Enter the known RF address for this device.",
+        "data": {
+          "address": "RF address",
+          "back": "Return to identification options"
+        },
         "data_description": {
-          "rx": "Select a receiver or choose No receiver to disable synchronization."
+          "address": "{address_help} Example: {address_example}.",
+          "back": "Keep the last validated address."
+        }
+      },
+      "review": {
+        "title": "Device identified",
+        "description": "Your remote was identified successfully.\n\n**Device:** {name}\n\n**RF address:** `{address}`\n\n{test_status}\n\n{test_availability}",
+        "menu_options": {
+          "prepare_test": "Test device (recommended)",
+          "finish": "Skip test and continue",
+          "change_identification": "Change identification",
+          "finish_review": "Continue to completion"
+        },
+        "menu_option_descriptions": {
+          "prepare_test": "Check whether your device responds to RF commands.",
+          "finish": "Review the final settings and continue without a confirmed test.",
+          "change_identification": "Identify the remote again, edit the address or change your radios.",
+          "finish_review": "Review the final settings before saving this device."
+        }
+      },
+      "review_manual": {
+        "title": "Review device",
+        "description": "Review your device configuration.\n\n**Device:** {name}\n\n**RF address:** `{address}`\n\n{test_status}\n\n{test_availability}",
+        "menu_options": {
+          "prepare_test": "Test device (recommended)",
+          "finish": "Skip test and continue",
+          "change_identification": "Change identification",
+          "finish_review": "Continue to completion"
+        },
+        "menu_option_descriptions": {
+          "prepare_test": "Check whether your device responds to RF commands.",
+          "finish": "Review the final settings and continue without a confirmed test.",
+          "change_identification": "Identify the remote again, edit the address or change your radios.",
+          "finish_review": "Review the final settings before saving this device."
+        }
+      },
+      "change_identification": {
+        "title": "Change identification",
+        "description": "Choose how to update your device configuration.",
+        "menu_options": {
+          "prepare_identification": "Identify with the remote again",
+          "change_connection_menu": "Change RF connection",
+          "manual_address": "Enter the address manually",
+          "review": "Back to device review"
+        },
+        "menu_option_descriptions": {
+          "prepare_identification": "Capture new presses from your remote.",
+          "change_connection_menu": "Select a compatible transmitter or receiver.",
+          "manual_address": "Continue with the device’s RF address.",
+          "review": "Keep your current configuration."
+        }
+      },
+      "change_connection_menu": {
+        "title": "Change RF connection",
+        "description": "Review the radios selected for this device.",
+        "menu_options": {
+          "change_connection": "Select radios",
+          "back_to_connection_origin": "Go back",
+          "review": "Back to device review"
+        },
+        "menu_option_descriptions": {
+          "change_connection": "Open the RF connection settings.",
+          "back_to_connection_origin": "Keep the selected radios and return to the previous step.",
+          "review": "Keep your current configuration."
+        }
+      },
+      "change_connection": {
+        "title": "Select RF radios",
+        "description": "Select compatible radios for this device.",
+        "sections": {
+          "rf_connection": {
+            "name": "RF connection",
+            "data": {
+              "tx": "Transmitter",
+              "rx": "Receiver"
+            },
+            "data_description": {
+              "tx": "Sends commands to your device.",
+              "rx": "Receives signals from your remote or device."
+            }
+          }
+        },
+        "data": {
+          "back": "Go back without changing radios"
+        },
+        "data_description": {
+          "back": "Keep the previous radio selections."
+        }
+      },
+      "prepare_test": {
+        "title": "Prepare the transmission test",
+        "description": "{test_instruction}",
+        "menu_options": {
+          "test_transmission": "Send test command",
+          "review": "Back to device review"
+        },
+        "menu_option_descriptions": {
+          "test_transmission": "Send the test command to the selected device now.",
+          "review": "Return without sending a command."
+        }
+      },
+      "test_transmission": {
+        "title": "Transmission test"
+      },
+      "test_result": {
+        "title": "Did the device respond?",
+        "description": "{expected_result}",
+        "menu_options": {
+          "confirm_test": "Yes, it worked",
+          "decline_test": "No, it did not respond",
+          "prepare_test": "Repeat test",
+          "review": "Back to device review"
+        },
+        "menu_option_descriptions": {
+          "confirm_test": "Confirm that the device responded as expected.",
+          "decline_test": "Troubleshoot the RF connection or device address.",
+          "prepare_test": "Prepare the device and send the test again.",
+          "review": "Keep your current configuration."
+        }
+      },
+      "test_recovery": {
+        "title": "Resolve the transmission test",
+        "description": "{reason}",
+        "menu_options": {
+          "prepare_test": "Repeat test",
+          "change_connection_menu": "Change RF connection",
+          "manual_address": "Enter the address manually",
+          "prepare_identification": "Identify with the remote again",
+          "review": "Back to device review"
+        },
+        "menu_option_descriptions": {
+          "prepare_test": "Prepare the device and send the test again.",
+          "change_connection_menu": "Select a compatible transmitter or receiver.",
+          "manual_address": "Continue with the device’s RF address.",
+          "prepare_identification": "Capture new presses from your remote.",
+          "review": "Keep your current configuration."
+        }
+      },
+      "finish": {
+        "title": "Complete setup",
+        "description": "**Device:** {name}\n\n**Profile:** {profile}\n\n**RF address:** `{address}`\n\n**Transmitter:** {tx}\n\n**Receiver:** {rx}\n\n**Transmission test:** {test_status}",
+        "sections": {
+          "synchronization": {
+            "name": "Synchronization",
+            "data": {
+              "keep_receiver": "Synchronize with physical remote"
+            },
+            "data_description": {
+              "keep_receiver": "Update the Home Assistant state when commands from your physical remote are received."
+            }
+          }
+        },
+        "data": {
+          "back": "Return to device review"
+        },
+        "data_description": {
+          "back": "Keep your synchronization choice and review the device before saving."
+        }
+      },
+      "finish_without_sync": {
+        "title": "Complete setup",
+        "description": "**Device:** {name}\n\n**Profile:** {profile}\n\n**RF address:** `{address}`\n\n**Transmitter:** {tx}\n\n**Receiver:** {rx}\n\n**Transmission test:** {test_status}",
+        "menu_options": {
+          "create_device": "Finish setup",
+          "review": "Back to device review"
+        },
+        "menu_option_descriptions": {
+          "create_device": "Save this device with the settings shown above.",
+          "review": "Keep your current configuration."
+        }
+      },
+      "finish_recovery": {
+        "title": "Check the RF connection",
+        "description": "{reason}",
+        "menu_options": {
+          "finish": "Try to finish again",
+          "change_connection_menu": "Change RF connection",
+          "review": "Back to device review"
+        },
+        "menu_option_descriptions": {
+          "finish": "Retry with the current settings.",
+          "change_connection_menu": "Select a compatible transmitter or receiver.",
+          "review": "Keep your current configuration."
         }
       }
     },
     "error": {
-      "invalid_address": "Enter one to five hexadecimal digits, with an optional 0x prefix.",
+      "invalid_address": "Enter a valid RF address for this device profile.",
       "invalid_name": "Enter a name for the device.",
       "invalid_profile": "Select an available profile.",
       "invalid_receiver": "Select a compatible receiver or choose No receiver.",
       "invalid_transmitter": "Select a compatible transmitter.",
-      "no_transmitters": "Add or enable a Home Assistant RF transmitter that supports 433.92 MHz OOK, then submit this form again."
+      "no_transmitters": "Add or enable a Home Assistant RF transmitter compatible with this device profile.",
+      "receiver_unavailable": "Select an available compatible receiver.",
+      "transmitter_unavailable": "The selected transmitter is unavailable.",
+      "capture_timeout": "The remote identification attempt timed out.",
+      "identity_mismatch": "The second press came from a different remote.",
+      "test_failed": "The transmitter could not send the test command.",
+      "test_uncertain": "The send could not be confirmed. Check the fan before retrying.",
+      "no_receivers": "Add or enable a Home Assistant RF receiver compatible with this device profile.",
+      "invalid_identity": "Enter a valid RF value for this device profile."
     },
     "abort": {
       "already_configured": "This device address is already configured for this profile.",
       "invalid_profile": "The saved profile revision is invalid or unavailable."
+    },
+    "progress": {
+      "capture_first": "Press and release **{button}** on your original remote. (1 of 2)",
+      "capture_second": "Press and release **{button}** again on the same remote. (2 of 2)",
+      "test_transmission": "Sending the test command…"
     }
   },
   "selector": {
@@ -41,7 +324,66 @@
       "options": {
         "offline": "Offline",
         "missing": "Unavailable or incompatible",
-        "none": "No receiver"
+        "none": "No receiver",
+        "no_automatic_receiver": "Automatic identification requires an available compatible receiver.",
+        "not_applicable": "Not applicable",
+        "none_selected": "None"
+      }
+    },
+    "setup_method": {
+      "options": {
+        "automatic": "Identify with the remote (recommended)",
+        "manual": "Enter the address manually"
+      }
+    },
+    "identification_button": {
+      "options": {
+        "speed_1": "Speed 1"
+      }
+    },
+    "transmission_result": {
+      "options": {
+        "speed_1": "The Speed 1 command was sent. Did the fan start running at speed 1?",
+        "generic": "The test command was sent. Did the device respond as expected?"
+      }
+    },
+    "transmission_instruction": {
+      "options": {
+        "speed_1": "Turn the fan off with its remote and wait for the blades to stop. Then send the test command and check whether it starts at speed 1.",
+        "generic": "Get ready to observe the device. When you are ready, send the test command and check whether it responds."
+      }
+    },
+    "test_status": {
+      "options": {
+        "not_tested": "Not tested",
+        "sent_unconfirmed": "Sent but not confirmed",
+        "confirmed_by_user": "Confirmed by you",
+        "failed": "Failed"
+      }
+    },
+    "flow_reason": {
+      "options": {
+        "capture_timeout": "No signal was received before the capture timed out.",
+        "capture_no_press": "Signals were received, but the requested press could not be distinguished. Release the button before trying again.",
+        "capture_incompatible": "Signals were received, but none confirmed the requested press.",
+        "identity_mismatch": "The second press came from a different remote.",
+        "receiver_unavailable": "The selected receiver became unavailable or could not start listening.",
+        "capture_failed": "The receiver could not complete the capture.",
+        "transmitter_unavailable": "The selected transmitter is unavailable.",
+        "test_failed": "The transmitter could not send the test command.",
+        "test_uncertain": "The send could not be confirmed. Check the device before retrying.",
+        "test_no_response": "The device did not respond as expected. You can retry or review its RF settings.",
+        "test_unavailable": "This profile has no transmission test.",
+        "invalid_transmitter": "Select a compatible transmitter.",
+        "invalid_receiver": "Select a compatible receiver or choose No receiver.",
+        "no_transmitters": "Add or enable a Home Assistant RF transmitter compatible with this device profile.",
+        "no_receivers": "Add or enable a Home Assistant RF receiver compatible with this device profile."
+      }
+    },
+    "identity_help": {
+      "options": {
+        "hexadecimal": "Enter the hexadecimal address. The 0x prefix is optional.",
+        "decimal": "Enter the decimal address."
       }
     }
   },
@@ -61,9 +403,15 @@
       }
     },
     "button": {
-      "timer_1h": { "name": "1-hour timer" },
-      "timer_2h": { "name": "2-hour timer" },
-      "timer_4h": { "name": "4-hour timer" }
+      "timer_1h": {
+        "name": "1-hour timer"
+      },
+      "timer_2h": {
+        "name": "2-hour timer"
+      },
+      "timer_4h": {
+        "name": "4-hour timer"
+      }
     }
   }
 }

@@ -64,16 +64,24 @@ async def async_get_catalog(hass: HomeAssistant) -> Catalog:
         return hub.catalog
 
 
+async def async_get_runtime(hass: HomeAssistant) -> RFHubRuntime:
+    """Return the runtime shared by installed devices and setup previews."""
+    hub = _get_hub(hass)
+    if hub.runtime is None:
+        catalog = await async_get_catalog(hass)
+        if hub.runtime is None:
+            hub.runtime = RFHubRuntime(catalog, async_get_transport(hass))
+    return hub.runtime
+
+
 def _instance_from_entry(entry: RFHubConfigEntry) -> Instance:
     profile = entry.data[CONF_PROFILE]
     identity = entry.data[CONF_IDENTITY]
-    tx = entry.data[CONF_TX]
+    tx = entry.data.get(CONF_TX)
     if not isinstance(profile, Mapping):
         raise ContractError(CONF_PROFILE, "expected a mapping")
     if not isinstance(identity, Mapping):
         raise ContractError(CONF_IDENTITY, "expected a mapping")
-    if not isinstance(tx, str) or not tx.strip():
-        raise ContractError(CONF_TX, "a transmitter is required")
     return Instance(
         entry.entry_id,
         DefinitionRef(profile["id"], profile["revision"]),
@@ -89,10 +97,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: RFHubConfigEntry) -> Non
         instance = _instance_from_entry(entry)
         catalog = await async_get_catalog(hass)
         profile = catalog.profiles.resolve(instance.profile)
-        hub = _get_hub(hass)
-        if hub.runtime is None:
-            hub.runtime = RFHubRuntime(catalog, async_get_transport(hass))
-        device = hub.runtime.register(instance)
+        if "tx" in profile.capabilities and instance.tx_id is None:
+            raise ContractError(CONF_TX, "a transmitter is required")
+        runtime = await async_get_runtime(hass)
+        device = runtime.register(instance)
     except (KeyError, ValueError) as err:
         raise ConfigEntryError(f"Invalid RF Hub configuration: {err}") from err
     except OSError as err:

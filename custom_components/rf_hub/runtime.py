@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import deque
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from math import isfinite
 from time import monotonic
@@ -69,6 +70,21 @@ class _Transmitter:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     users: int = 0
     next_send: float = 0.0
+
+
+def _available_tx(binding: TransportBinding) -> str:
+    status = binding.status
+    if status.tx is not RadioStatus.AVAILABLE or status.tx_id is None:
+        raise TransportError(TransportFailureKind.UNAVAILABLE, "TX is unavailable")
+    return status.tx_id
+
+
+def _prepare_tx(
+    strategy: Strategy, instance: Instance, action: Action, counters: CounterState
+) -> TxSignal:
+    policy = strategy.counter_policy
+    counter = counters.reserve(instance, policy) if policy is not None else None
+    return strategy.prepare_tx(instance, action, counter=counter)
 
 
 class _FrameHistory[Key]:
@@ -153,26 +169,11 @@ class DeviceRuntime:
         self._require_active()
         effect = self._strategy.tx_effect(action)
 
-        async with self._lock:
-            while True:
-                transmitter_id = self._available_tx()
-                transmitter = self._runtime._transmitter(transmitter_id)
-                transmitter.users += 1
-                try:
-                    async with transmitter.lock:
-                        if transmitter_id != self._available_tx():
-                            continue
-                        while (
-                            delay := transmitter.next_send - self._runtime._clock()
-                        ) > 0:
-                            await self._runtime._sleep(delay)
-                            if transmitter_id != self._available_tx():
-                                break
-                        else:
-                            await self._dispatch(action, effect, transmitter)
-                            return
-                finally:
-                    transmitter.users -= 1
+        async with (
+            self._lock,
+            self._runtime._reserve_transmitter(self._available_tx) as transmitter,
+        ):
+            await self._dispatch(action, effect, transmitter)
 
     def _require_active(self) -> None:
         if self._closed:
@@ -180,28 +181,21 @@ class DeviceRuntime:
 
     def _available_tx(self) -> str:
         self._require_active()
-        status = self._binding.status
-        if status.tx is not RadioStatus.AVAILABLE or status.tx_id is None:
-            raise TransportError(TransportFailureKind.UNAVAILABLE, "TX is unavailable")
-        return status.tx_id
+        return _available_tx(self._binding)
 
     async def _dispatch(
         self, action: Action, effect: Effect, transmitter: _Transmitter
     ) -> None:
-        policy = self._strategy.counter_policy
-        counter = None
-        if policy is not None:
-            counter = self._runtime._counters.reserve(self._instance, policy)
-        signal = self._strategy.prepare_tx(self._instance, action, counter=counter)
+        signal = _prepare_tx(
+            self._strategy, self._instance, action, self._runtime._counters
+        )
         echoes = self._tx_echoes(signal)
         prior_rx = {name: self._rx_versions.get(name) for name in effect.changes}
-        duration = sum(abs(pulse) for pulse in signal.timings_us) * signal.total_frames
-        transmitter.next_send = self._runtime._clock() + duration / 1_000_000
         self._runtime._pending_echoes.update(echoes)
 
         origin: StateOrigin | None = None
         try:
-            await self._binding.async_send(signal)
+            await self._runtime._send(self._binding, signal, transmitter)
         except TransportError as error:
             origin = (
                 StateOrigin.UNKNOWN
@@ -326,6 +320,33 @@ class RFHubRuntime:
         self._captures: WeakValueDictionary[int, RxSignal] = WeakValueDictionary()
         self._rx_queue: deque[QueuedCapture] = deque()
 
+    async def async_send_test(
+        self,
+        instance: Instance,
+        action: Action,
+        *,
+        counters: CounterState | None = None,
+    ) -> None:
+        """Send a test action using shared TX timing and flow-owned counters."""
+        strategy = self._catalog.strategy(instance.profile)
+        strategy.validate_instance(instance)
+        if instance.tx_id is None:
+            raise TransportError(TransportFailureKind.UNAVAILABLE, "No transmitter")
+        strategy.tx_effect(action)
+
+        tx = RadioTarget(instance.tx_id, strategy.frequency_hz, strategy.modulation)
+        binding = self._transport.async_bind(tx=tx)
+        try:
+            async with self._reserve_transmitter(
+                lambda: _available_tx(binding)
+            ) as transmitter:
+                signal = _prepare_tx(
+                    strategy, instance, action, counters or CounterState()
+                )
+                await self._send(binding, signal, transmitter)
+        finally:
+            binding.async_close()
+
     def register(self, instance: Instance) -> DeviceRuntime:
         """Validate, bind and return a new active device handle."""
         strategy = self._catalog.strategy(instance.profile)
@@ -412,6 +433,35 @@ class RFHubRuntime:
 
     def _rx_window(self, protocol: DefinitionRef) -> float:
         return self._rx_windows.get(protocol, _DEFAULT_RX_WINDOW)
+
+    @asynccontextmanager
+    async def _reserve_transmitter(
+        self, available_tx: Callable[[], str]
+    ) -> AsyncIterator[_Transmitter]:
+        while True:
+            transmitter_id = available_tx()
+            transmitter = self._transmitter(transmitter_id)
+            transmitter.users += 1
+            try:
+                async with transmitter.lock:
+                    if transmitter_id != available_tx():
+                        continue
+                    while (delay := transmitter.next_send - self._clock()) > 0:
+                        await self._sleep(delay)
+                        if transmitter_id != available_tx():
+                            break
+                    else:
+                        yield transmitter
+                        return
+            finally:
+                transmitter.users -= 1
+
+    async def _send(
+        self, binding: TransportBinding, signal: TxSignal, transmitter: _Transmitter
+    ) -> None:
+        duration = sum(abs(pulse) for pulse in signal.timings_us) * signal.total_frames
+        transmitter.next_send = self._clock() + duration / 1_000_000
+        await binding.async_send(signal)
 
     def _transmitter(self, transmitter_id: str) -> _Transmitter:
         now = self._clock()

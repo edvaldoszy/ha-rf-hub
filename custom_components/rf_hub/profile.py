@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from importlib.resources import files
 from itertools import chain
@@ -17,8 +17,11 @@ from .contracts import (
     DecodedFrame,
     DefinitionRef,
     Effect,
+    IdentificationStrategy,
+    IdentityInput,
     Instance,
     RxSignal,
+    Scalar,
     StateOrigin,
     TxSignal,
 )
@@ -30,7 +33,7 @@ from .definition_schema import (
     read_definition,
 )
 from .registered_signals import SignalDefinition
-from .ventisol_rf32 import CODEC
+from .ventisol_rf32 import ADDRESS_INPUT, CODEC, identification_for
 from .yaml_reader import YamlLimits
 
 _NO_EFFECT = Effect()
@@ -132,6 +135,9 @@ class StructuredStrategy:
 
     profile: Profile
     codec: Codec
+    identification: IdentificationStrategy | None = None
+    identity_inputs: Mapping[str, IdentityInput] = field(default_factory=dict)
+    synchronize_remote: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -158,6 +164,63 @@ class StructuredStrategy:
     def modulation(self) -> str:
         return self.codec.modulation
 
+    @property
+    def supports_sync(self) -> bool:
+        """Whether an optional receiver can track the physical remote state."""
+        return self.synchronize_remote and {"tx", "rx"} <= self.profile.capabilities
+
+    @property
+    def test_action(self) -> Action | None:
+        """Return the safe, protocol-defined test action when available."""
+        if self.identification is None or "tx" not in self.profile.capabilities:
+            return None
+        action = self.identification.test_action
+        return action if action.id in self.profile.actions else None
+
+    def parse_identity(self, name: str, text: str) -> int:
+        """Parse wizard text using the protocol format and the codec's range."""
+        if name not in self.profile.identity_fields:
+            raise ContractError(name, "unknown identity field")
+        input_format = self.identity_inputs.get(name)
+        try:
+            value = input_format.parse(text) if input_format else int(text.strip(), 10)
+        except ValueError as error:
+            raise ContractError(name, "invalid identity value") from error
+        return self._identity_value(name, value)
+
+    def format_identity_field(self, name: str, value: Scalar) -> str:
+        """Render a validated identity value in its protocol's canonical format."""
+        value = self._identity_value(name, value)
+        input_format = self.identity_inputs.get(name)
+        return input_format.format(value) if input_format else str(value)
+
+    def identity_example(self, name: str) -> str | None:
+        input_format = self.identity_inputs.get(name)
+        return input_format.example if input_format else None
+
+    def identity_description_key(self, name: str) -> str:
+        input_format = self.identity_inputs.get(name)
+        return input_format.description_key if input_format else "decimal"
+
+    def identity_key(self, identity: Mapping[str, Scalar]) -> str:
+        """Render a stable identity in profile field order."""
+        if identity.keys() != set(self.profile.identity_fields):
+            raise ContractError(
+                "identity", f"expected fields {self.profile.identity_fields}"
+            )
+        return "/".join(
+            self.format_identity_field(name, identity[name])
+            for name in self.profile.identity_fields
+        )
+
+    def _identity_value(self, name: str, value: Scalar) -> int:
+        lower, upper = self.codec.field_ranges[name]
+        if type(value) is not int or not lower <= value <= upper:
+            raise ContractError(
+                f"identity.{name}", f"expected integer in {lower}..{upper}"
+            )
+        return value
+
     def validate_instance(self, instance: Instance) -> None:
         _validate_bindings(instance, self.profile.ref, self.profile.capabilities)
         if instance.identity.keys() != set(self.profile.identity_fields):
@@ -165,11 +228,7 @@ class StructuredStrategy:
                 "identity", f"expected fields {self.profile.identity_fields}"
             )
         for name, value in instance.identity.items():
-            lower, upper = self.codec.field_ranges[name]
-            if type(value) is not int or not lower <= value <= upper:
-                raise ContractError(
-                    f"identity.{name}", f"expected integer in {lower}..{upper}"
-                )
+            self._identity_value(name, value)
 
     def prepare_tx(
         self, instance: Instance, action: Action, *, counter: int | None = None
@@ -361,6 +420,14 @@ class Catalog:
     signals: DefinitionRegistry[SignalDefinition] = field(
         default_factory=DefinitionRegistry
     )
+    identifiers: Mapping[
+        DefinitionRef, Callable[[Profile, Codec], IdentificationStrategy | None]
+    ] = field(default_factory=dict)
+    setup_profiles: Mapping[DefinitionRef, str] = field(default_factory=dict)
+    identity_inputs: Mapping[DefinitionRef, Mapping[str, IdentityInput]] = field(
+        default_factory=dict
+    )
+    sync_profiles: frozenset[DefinitionRef] = frozenset()
 
     def strategy(self, ref: DefinitionRef) -> Strategy:
         profile = self.profiles.resolve(ref)
@@ -368,7 +435,15 @@ class Catalog:
             return _resolve_signal_strategy(
                 profile, self.signals, Schema("<profile>", {})
             )
-        return StructuredStrategy(profile, self.protocols.resolve(profile.codec_ref))
+        codec = self.protocols.resolve(profile.codec_ref)
+        factory = self.identifiers.get(codec.ref)
+        return StructuredStrategy(
+            profile,
+            codec,
+            factory(profile, codec) if factory else None,
+            self.identity_inputs.get(codec.ref, {}),
+            ref in self.sync_profiles,
+        )
 
 
 def builtin_catalog() -> Catalog:
@@ -376,7 +451,14 @@ def builtin_catalog() -> Catalog:
     protocols: DefinitionRegistry[Codec] = DefinitionRegistry([CODEC])
     resource = files(__package__).joinpath("profiles", "ventisol.aires.yaml")
     profile = load_profile(resource.read_bytes(), protocols, source=str(resource))
-    return Catalog(protocols, DefinitionRegistry([profile]))
+    return Catalog(
+        protocols,
+        DefinitionRegistry([profile]),
+        identifiers={CODEC.ref: identification_for},
+        setup_profiles=MappingProxyType({profile.ref: "Ventisol Aires"}),
+        identity_inputs={CODEC.ref: {"address": ADDRESS_INPUT}},
+        sync_profiles=frozenset({profile.ref}),
+    )
 
 
 def load_signal_profile(
