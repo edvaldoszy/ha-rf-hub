@@ -2,12 +2,33 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
 
 from .contracts import Instance
 from .entity import RFHubEntity
 from .profile import Profile, TimerButton
 from .runtime import DeviceRuntime
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+    from .integration import RFHubConfigEntry
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: RFHubConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Add the buttons declared by the configured profile."""
+    data = entry.runtime_data
+    assert data is not None
+    async_add_entities(
+        create_buttons(data.instance, data.profile, entry.title, data.device)
+    )
 
 
 def create_buttons(

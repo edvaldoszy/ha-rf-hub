@@ -5,10 +5,9 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
+from .const import DOMAIN
 from .contracts import Action, Instance, RadioStatus, TransportError
 from .runtime import DeviceRuntime, DeviceSnapshot
-
-DOMAIN = "rf_hub"
 
 
 class RFHubEntity(Entity):

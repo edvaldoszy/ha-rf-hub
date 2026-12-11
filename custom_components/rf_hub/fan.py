@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from homeassistant.components.fan import DIRECTION_FORWARD, FanEntity, FanEntityFeature
 from homeassistant.exceptions import ServiceValidationError
@@ -13,6 +13,25 @@ from .entity import RFHubEntity
 from .profile import FanEntity as FanDefinition
 from .profile import Profile, TimerButton
 from .runtime import DeviceRuntime
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+    from .integration import RFHubConfigEntry
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: RFHubConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Add the fans declared by the configured profile."""
+    data = entry.runtime_data
+    assert data is not None
+    async_add_entities(
+        create_fans(data.instance, data.profile, entry.title, data.device)
+    )
 
 
 def create_fans(

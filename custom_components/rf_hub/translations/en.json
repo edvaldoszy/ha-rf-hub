@@ -1,4 +1,50 @@
 {
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add an RF device",
+        "data": {
+          "profile": "Profile",
+          "name": "Name",
+          "address": "Address",
+          "tx": "Transmitter",
+          "rx": "Receiver"
+        },
+        "data_description": {
+          "address": "Enter the device address in hexadecimal, for example 0x123AB.",
+          "rx": "Select a receiver to synchronize the fan with remote control commands."
+        }
+      },
+      "reconfigure": {
+        "title": "Change RF radios",
+        "data": { "tx": "Transmitter", "rx": "Receiver" },
+        "data_description": {
+          "rx": "Select a receiver or choose No receiver to disable synchronization."
+        }
+      }
+    },
+    "error": {
+      "invalid_address": "Enter one to five hexadecimal digits, with an optional 0x prefix.",
+      "invalid_name": "Enter a name for the device.",
+      "invalid_profile": "Select an available profile.",
+      "invalid_receiver": "Select a compatible receiver or choose No receiver.",
+      "invalid_transmitter": "Select a compatible transmitter.",
+      "no_transmitters": "Add or enable a Home Assistant RF transmitter that supports 433.92 MHz OOK, then submit this form again."
+    },
+    "abort": {
+      "already_configured": "This device address is already configured for this profile.",
+      "invalid_profile": "The saved profile revision is invalid or unavailable."
+    }
+  },
+  "selector": {
+    "radio_status": {
+      "options": {
+        "offline": "Offline",
+        "missing": "Unavailable or incompatible",
+        "none": "No receiver"
+      }
+    }
+  },
   "entity": {
     "fan": {
       "fan": {

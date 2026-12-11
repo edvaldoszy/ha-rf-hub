@@ -1,4 +1,50 @@
 {
+  "config": {
+    "step": {
+      "user": {
+        "title": "Adicionar um dispositivo RF",
+        "data": {
+          "profile": "Perfil",
+          "name": "Nome",
+          "address": "Endereço",
+          "tx": "Transmissor",
+          "rx": "Receptor"
+        },
+        "data_description": {
+          "address": "Informe o endereço do dispositivo em hexadecimal, como 0x123AB.",
+          "rx": "Selecione um receptor para sincronizar o ventilador com os comandos do controle remoto."
+        }
+      },
+      "reconfigure": {
+        "title": "Trocar os rádios RF",
+        "data": { "tx": "Transmissor", "rx": "Receptor" },
+        "data_description": {
+          "rx": "Selecione um receptor ou escolha Sem receptor para desativar a sincronização."
+        }
+      }
+    },
+    "error": {
+      "invalid_address": "Informe de um a cinco dígitos hexadecimais, com prefixo 0x opcional.",
+      "invalid_name": "Informe um nome para o dispositivo.",
+      "invalid_profile": "Selecione um perfil disponível.",
+      "invalid_receiver": "Selecione um receptor compatível ou escolha Sem receptor.",
+      "invalid_transmitter": "Selecione um transmissor compatível.",
+      "no_transmitters": "Adicione ou habilite um transmissor RF compatível com 433,92 MHz OOK no Home Assistant e envie este formulário novamente."
+    },
+    "abort": {
+      "already_configured": "Este endereço já está configurado para este perfil.",
+      "invalid_profile": "A revisão do perfil salvo é inválida ou está indisponível."
+    }
+  },
+  "selector": {
+    "radio_status": {
+      "options": {
+        "offline": "Offline",
+        "missing": "Indisponível ou incompatível",
+        "none": "Sem receptor"
+      }
+    }
+  },
   "entity": {
     "fan": {
       "fan": {

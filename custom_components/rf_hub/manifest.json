@@ -1,0 +1,12 @@
+{
+  "domain": "rf_hub",
+  "name": "RF Hub",
+  "codeowners": ["@edvaldoszy"],
+  "config_flow": true,
+  "dependencies": ["button", "fan", "radio_frequency"],
+  "documentation": "https://github.com/edvaldoszy/ha-rf-hub/blob/dev/docs/local-installation.md",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "requirements": ["PyYAML==6.0.3"],
+  "version": "0.1.0"
+}
